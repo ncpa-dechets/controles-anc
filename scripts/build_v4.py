@@ -169,6 +169,7 @@ LISTES = {
         "Autre (préciser en observation)"],
     "Classement": ["1 - Danger sanitaire ou risque environnemental avéré",
                    "2 - Non-conformité sans danger avéré"],
+    "Zone à enjeu": ["Non", "Enjeu sanitaire", "Enjeu environnemental", "Enjeux sanitaire et environnemental", "Inconnu"],
 }
 CLASSES = LISTES["Classement"]
 for c in controles:
@@ -179,6 +180,7 @@ for c in controles:
 wb = openpyxl.Workbook()
 ws_lm = wb.active; ws_lm.title = "Lisez-moi"
 ws_tb = wb.create_sheet("Tableau de bord")
+ws_bi = wb.create_sheet("Bilan annuel")
 ws_in = wb.create_sheet("Installations")
 ws_ct = wb.create_sheet("Contrôles")
 ws_co = wb.create_sheet("Communes")
@@ -243,183 +245,213 @@ ws.freeze_panes = "A2"
 ws.auto_filter.ref = f"A1:F{N_COMM + 1}"
 
 # ----- Installations -----
-CT = "Contrôles"
-CB, CG, CH, CJ, CK, CL, CO = (f"{CT}!${x}$2:${x}${N_CTRL + 1}" for x in "BGHJKLO")
+# Les colonnes sont désignées par une clé ; les lettres sont calculées (on peut insérer une colonne sans casser les formules).
+def letters(cols):
+    return {c[0]: get_column_letter(i + 1) for i, c in enumerate(cols)}
+
 inst_cols = [
-    # (en-tête, largeur, saisie?, liste, format, commentaire)
-    ("ID installation", 13, True, None, "@", "Identifiant unique : code INSEE + n° d'ordre sur 4 chiffres (ex. 14550-0062). Ne jamais le modifier ni le réutiliser."),
-    ("Code INSEE", 10, True, "communes", "@", "Choisir dans la liste (onglet Communes)."),
-    ("Commune", 18, False, None, None, None),
-    ("N° voie", 8, True, None, "0", None),
-    ("Voie", 30, True, None, None, "Libellé de la Base Adresse Nationale de préférence."),
-    ("Section", 8, True, None, "@", "Section cadastrale (ex. A, AB)."),
-    ("N° parcelle", 9, True, None, "0", "Numéro de parcelle sans les zéros (ex. 73 pour A0073)."),
-    ("Autres parcelles", 14, True, None, "@", "Si l'installation s'étend sur d'autres parcelles : section+numéro séparés par « ; » (ex. B0091; B0093)."),
-    ("IDU parcelle (calculé)", 17, False, None, None, "Identifiant cadastral national (14 caractères) : sert à relier l'installation à la carte."),
-    ("Catégorie propriétaire", 22, True, "Catégorie propriétaire", None, "Aucun nom de propriétaire dans ce fichier."),
-    ("Occupation", 20, True, "Occupation", None, "« Propriétaire non résident » : le propriétaire habite ailleurs (résidence secondaire, location…)."),
-    ("Bâti", 7, True, "Oui / Non", None, None),
-    ("Type de filière", 24, True, "Type de filière", None, None),
-    ("Longitude", 11, True, None, "0.000000", "WGS84. Pré-rempli avec le centre de la parcelle principale (cadastre Etalab) ; à remplacer par la position du dispositif si elle est connue."),
-    ("Latitude", 11, True, None, "0.000000", None),
-    ("Observations", 45, True, None, None, None),
-    ("Nb contrôles réalisés", 10, False, None, "0", None),
-    ("Date dernier contrôle", 12, False, None, DATE_FMT, "Date du dernier contrôle réalisé saisi pour cette installation (dernière ligne avec un résultat dans l'onglet Contrôles)."),
-    ("Dernier résultat", 14, False, None, None, None),
-    ("Dernier classement", 22, False, None, None, None),
-    ("Date limite travaux", 12, False, None, DATE_FMT, None),
-    ("Prochain contrôle", 12, False, None, DATE_FMT, None),
-    ("Statut", 16, False, None, None, "Statut affiché sur la future carte : Non contrôlée / Conforme / Non conforme."),
-    ("Contrôle programmé", 11, False, None, None, None),
-    ("Alerte", 26, False, None, None, None),
-    ("Ligne dernier contrôle (technique)", 11, False, None, "0", "Colonne technique utilisée par les formules. Ne pas modifier."),
+    # (clé, en-tête, largeur, saisie?, liste, format, commentaire)
+    ("id", "ID installation", 13, True, None, "@", "Identifiant unique : code INSEE + n° d'ordre sur 4 chiffres (ex. 14550-0062). Ne jamais le modifier ni le réutiliser."),
+    ("insee", "Code INSEE", 10, True, "communes", "@", "Choisir dans la liste (onglet Communes)."),
+    ("commune", "Commune", 18, False, None, None, None),
+    ("num", "N° voie", 8, True, None, "0", None),
+    ("voie", "Voie", 30, True, None, None, "Libellé de la Base Adresse Nationale de préférence."),
+    ("section", "Section", 8, True, None, "@", "Section cadastrale (ex. A, AB)."),
+    ("numero", "N° parcelle", 9, True, None, "0", "Numéro de parcelle sans les zéros (ex. 73 pour A0073)."),
+    ("autres", "Autres parcelles", 14, True, None, "@", "Si l'installation s'étend sur d'autres parcelles : section+numéro séparés par « ; » (ex. B0091; B0093)."),
+    ("idu", "IDU parcelle (calculé)", 17, False, None, None, "Identifiant cadastral national (14 caractères) : sert à relier l'installation à la carte."),
+    ("cat", "Catégorie propriétaire", 22, True, "Catégorie propriétaire", None, "Aucun nom de propriétaire dans ce fichier."),
+    ("occ", "Occupation", 20, True, "Occupation", None, "« Propriétaire non résident » : le propriétaire habite ailleurs (résidence secondaire, location…)."),
+    ("bati", "Bâti", 7, True, "Oui / Non", None, None),
+    ("filiere", "Type de filière", 24, True, "Type de filière", None, None),
+    ("hab", "Nb habitants (estimation)", 11, True, None, "0", "Nombre d'habitants desservis par l'installation (estimation). Sert à l'indicateur RPQS D301.0."),
+    ("eh", "Capacité (EH)", 9, True, None, "0", "Capacité de l'installation en équivalent-habitants, si connue."),
+    ("enjeu", "Zone à enjeu", 20, True, "Zone à enjeu", None, "Zone à enjeu sanitaire ou environnemental (arrêté du 27 avril 2012) : détermine le classement et le délai de travaux."),
+    ("lon", "Longitude", 11, True, None, "0.000000", "WGS84. Pré-rempli avec le centre de la parcelle principale (cadastre Etalab) ; à remplacer par la position du dispositif si elle est connue."),
+    ("lat", "Latitude", 11, True, None, "0.000000", None),
+    ("obs", "Observations", 45, True, None, None, None),
+    ("nb", "Nb contrôles réalisés", 10, False, None, "0", None),
+    ("dlast", "Date dernier contrôle", 12, False, None, DATE_FMT, "Date du dernier contrôle réalisé saisi pour cette installation (dernière ligne avec un résultat dans l'onglet Contrôles)."),
+    ("rlast", "Dernier résultat", 14, False, None, None, None),
+    ("clast", "Dernier classement", 22, False, None, None, None),
+    ("limite", "Date limite travaux", 12, False, None, DATE_FMT, None),
+    ("prochain", "Prochain contrôle", 12, False, None, DATE_FMT, None),
+    ("statut", "Statut", 16, False, None, None, "Statut actuel, affiché sur la carte : Non contrôlée / Conforme / Non conforme."),
+    ("prog", "Contrôle programmé", 11, False, None, None, None),
+    ("alerte", "Alerte", 26, False, None, None, None),
+    ("bstatut", "Statut au 31/12 (année du bilan)", 22, False, None, None, "Statut au 31 décembre de l'année choisie dans l'onglet Bilan annuel (contrôles datés jusqu'à cette date)."),
+    ("zline", "Ligne dernier contrôle (technique)", 11, False, None, "0", "Colonne technique utilisée par les formules. Ne pas modifier."),
+    ("bline", "Ligne dernier contrôle au 31/12 (technique)", 11, False, None, "0", "Colonne technique utilisée par les formules. Ne pas modifier."),
 ]
-ws = ws_in
-for j, (h, w, inp, lst, fmt, com) in enumerate(inst_cols, 1):
-    c = ws.cell(1, j, h); c.font = f_head; c.fill = fill_in_head if inp else fill_calc_head
-    c.alignment = center; c.border = border
-    if com:
-        c.comment = Comment(com, "Modèle V4")
-    ws.column_dimensions[get_column_letter(j)].width = w
-ws.row_dimensions[1].height = 45
+ctrl_cols = [
+    ("id", "ID contrôle", 11, True, None, "@", "Identifiant unique du contrôle (ex. C-000011)."),
+    ("inst", "ID installation", 13, True, "installations", "@", "Choisir l'installation contrôlée (onglet Installations)."),
+    ("insee", "Code INSEE (calculé)", 10, False, None, None, None),
+    ("commune", "Commune", 16, False, None, None, None),
+    ("adresse", "Adresse", 32, False, None, None, None),
+    ("type", "Type de contrôle", 26, True, "Type de contrôle", None, None),
+    ("ddem", "Date de la demande", 12, True, None, DATE_FMT, "Date de réception de la demande (vente, permis, dossier de conception…). Permet de mesurer le délai de réponse. Vide pour les contrôles périodiques à l'initiative du service."),
+    ("dprog", "Date programmée", 12, True, None, DATE_FMT, None),
+    ("dreal", "Date de réalisation", 12, True, None, DATE_FMT, "Date de la visite. Sans date, le contrôle n'est rattaché à aucune année du bilan, et le prochain contrôle et la date limite de travaux ne peuvent pas être calculés."),
+    ("res", "Résultat", 13, True, "Résultat", None, "À remplir une fois le contrôle réalisé. Une ligne avec un résultat compte comme contrôle réalisé."),
+    ("motif", "Motif de non-conformité", 34, True, "Motif de non-conformité", None, "Motif principal ; préciser les autres en observation."),
+    ("classe", "Classement", 26, True, "Classement", None, "Reprend les mentions (1) et (2) de la V3. Signification à confirmer par le service."),
+    ("limite", "Date limite travaux", 12, False, None, DATE_FMT, "Vente : date + délai vente. Classe 1 : date + délai classe 1. Sinon vide. Paramètres dans l'onglet Listes et paramètres."),
+    ("prochain", "Prochain contrôle", 12, False, None, DATE_FMT, "Date de réalisation + périodicité."),
+    ("denvoi", "Date envoi rapport / courrier", 12, True, None, DATE_FMT, None),
+    ("agent", "Code agent", 9, True, None, "@", "Code court de l'agent qui a réalisé le contrôle (ex. T1, T2) – pas de nom."),
+    ("montant", "Redevance (€)", 10, True, None, '#,##0.00 "€"', "Montant facturé pour ce contrôle."),
+    ("dfact", "Date de facturation", 12, True, None, DATE_FMT, None),
+    ("obs", "Observations", 45, True, None, None, None),
+    ("statut", "Statut du contrôle", 16, False, None, None, None),
+]
+LI, LC = letters(inst_cols), letters(ctrl_cols)
+CT = "Contrôles"
+def CR(k, start=2):  # plage d'une colonne de Contrôles
+    x = LC[k]; return f"{CT}!${x}${start}:${x}${N_CTRL + 1}"
+def IR(k):           # plage d'une colonne d'Installations
+    x = LI[k]; return f"Installations!${x}$2:${x}${N_INST + 1}"
+
+def write_header(ws, cols):
+    for j, (k, h, w, inp, lst, fmt, com) in enumerate(cols, 1):
+        c = ws.cell(1, j, h); c.font = f_head; c.fill = fill_in_head if inp else fill_calc_head
+        c.alignment = center; c.border = border
+        if com:
+            c.comment = Comment(com, "Modèle V4")
+        ws.column_dimensions[get_column_letter(j)].width = w
+    ws.row_dimensions[1].height = 45
+
+def fill_rows(ws, cols, nrows, formulas):
+    for i in range(nrows):
+        r = 2 + i
+        fs = formulas(r)
+        for j, (k, h, w, inp, lst, fmt, com) in enumerate(cols, 1):
+            c = ws.cell(r, j)
+            if not inp:
+                c.value = fs[k]
+            c.font = f_norm; c.border = border
+            c.fill = fill_in if inp else fill_calc
+            if fmt:
+                c.number_format = fmt
 
 def inst_formulas(r):
-    Z = f"$Z{r}"
-    last = lambda col: f'IF($Z{r}="","",IF(INDEX({CT}!${col}$1:${col}${N_CTRL + 1},{Z})="","",INDEX({CT}!${col}$1:${col}${N_CTRL + 1},{Z})))'
+    c = {k: f"{v}{r}" for k, v in LI.items()}
+    Z, B = f"${LI['zline']}{r}", f"${LI['bline']}{r}"
+    full = lambda k: CR(k, start=1)
+    last = lambda k: f'IF({Z}="","",IF(INDEX({full(k)},{Z})="","",INDEX({full(k)},{Z})))'
+    com = f"MATCH({c['insee']},Communes!$A$2:$A${N_COMM + 1},0)"
     return {
-        "C": f'=IF(B{r}="","",IFERROR(INDEX(Communes!$B$2:$B${N_COMM + 1},MATCH(B{r},Communes!$A$2:$A${N_COMM + 1},0)),"Code inconnu"))',
-        "I": f'=IF(OR(B{r}="",F{r}="",G{r}=""),"",B{r}&IFERROR(INDEX(Communes!$C$2:$C${N_COMM + 1},MATCH(B{r},Communes!$A$2:$A${N_COMM + 1},0)),"000")&RIGHT("00"&F{r},2)&TEXT(G{r},"0000"))',
-        "Q": f'=IF(A{r}="","",COUNTIFS({CB},A{r},{CH},"<>"))',
-        "R": "=" + last("G"),
-        "S": "=" + last("H"),
-        "T": "=" + last("J"),
-        "U": "=" + last("K"),
-        "V": "=" + last("L"),
-        "W": f'=IF(A{r}="","",IF(Q{r}=0,"Non contrôlée",S{r}))',
-        "X": f'=IF(A{r}="","",IF(COUNTIFS({CB},A{r},{CO},"Programmé")>0,"Oui",""))',
-        "Y": (f'=IF(A{r}="","",IF(AND(U{r}<>"",N(U{r})<TODAY()),"Travaux hors délai",'
-              f'IF(AND(V{r}<>"",N(V{r})<TODAY()),"Contrôle à refaire",'
-              f'IF(AND(Q{r}>0,R{r}=""),"Date de contrôle à compléter",""))))'),
-        "Z": f'=IF(OR(A{r}="",N(Q{r})=0),"",SUMPRODUCT(MAX(({CB}=A{r})*({CH}<>"")*ROW({CB}))))',
+        "commune": f'=IF({c["insee"]}="","",IFERROR(INDEX(Communes!$B$2:$B${N_COMM + 1},{com}),"Code inconnu"))',
+        "idu": (f'=IF(OR({c["insee"]}="",{c["section"]}="",{c["numero"]}=""),"",{c["insee"]}&IFERROR(INDEX(Communes!$C$2:$C${N_COMM + 1},{com}),"000")'
+                f'&RIGHT("00"&{c["section"]},2)&TEXT({c["numero"]},"0000"))'),
+        "nb": f'=IF({c["id"]}="","",COUNTIFS({CR("inst")},{c["id"]},{CR("res")},"<>"))',
+        "dlast": "=" + last("dreal"),
+        "rlast": "=" + last("res"),
+        "clast": "=" + last("classe"),
+        "limite": "=" + last("limite"),
+        "prochain": "=" + last("prochain"),
+        "statut": f'=IF({c["id"]}="","",IF({c["nb"]}=0,"Non contrôlée",{c["rlast"]}))',
+        "prog": f'=IF({c["id"]}="","",IF(COUNTIFS({CR("inst")},{c["id"]},{CR("statut")},"Programmé")>0,"Oui",""))',
+        "alerte": (f'=IF({c["id"]}="","",IF(AND({c["limite"]}<>"",N({c["limite"]})<TODAY()),"Travaux hors délai",'
+                   f'IF(AND({c["prochain"]}<>"",N({c["prochain"]})<TODAY()),"Contrôle à refaire",'
+                   f'IF(AND({c["nb"]}>0,{c["dlast"]}=""),"Date de contrôle à compléter",""))))'),
+        "zline": f'=IF(OR({c["id"]}="",N({c["nb"]})=0),"",SUMPRODUCT(MAX(({CR("inst")}={c["id"]})*({CR("res")}<>"")*ROW({CR("inst")}))))',
+        "bline": (f'=IF(OR({c["id"]}="",N({c["nb"]})=0),"",SUMPRODUCT(MAX(({CR("inst")}={c["id"]})*({CR("res")}<>"")'
+                  f'*({CR("dreal")}<>"")*({CR("dreal")}<=BILAN_FIN)*ROW({CR("inst")}))))'),
+        "bstatut": (f'=IF({c["id"]}="","",IF(N({B})=0,"Non contrôlée",IF(INDEX({full("res")},{B})="Conforme","Conforme",'
+                    f'IF(LEFT(INDEX({full("classe")},{B}),1)="1","Non conforme – classe 1",'
+                    f'IF(LEFT(INDEX({full("classe")},{B}),1)="2","Non conforme – classe 2","Non conforme – à préciser")))))'),
     }
 
-for i in range(N_INST):
-    r = 2 + i
-    fs = inst_formulas(r)
-    for j, (h, w, inp, lst, fmt, com) in enumerate(inst_cols, 1):
-        col = get_column_letter(j)
-        c = ws.cell(r, j)
-        if not inp:
-            c.value = fs[col]
-        c.font = f_norm; c.border = border
-        c.fill = fill_in if inp else fill_calc
-        if fmt:
-            c.number_format = fmt
+ws = ws_in
+write_header(ws, inst_cols)
+fill_rows(ws, inst_cols, N_INST, inst_formulas)
 for i, d in enumerate(installations):
     r = 2 + i
-    vals = {"A": d["id"], "B": INSEE, "D": d["num"], "E": d["voie"], "F": d["section"], "G": d["numero"],
-            "H": d["autres"] or None, "J": d["cat"], "K": d["occ"], "L": "Oui", "M": None,
-            "N": d["lon"], "O": d["lat"], "P": d["obs"] or None}
-    for col, v in vals.items():
-        ws[f"{col}{r}"] = v
+    vals = {"id": d["id"], "insee": INSEE, "num": d["num"], "voie": d["voie"], "section": d["section"], "numero": d["numero"],
+            "autres": d["autres"] or None, "cat": d["cat"], "occ": d["occ"], "bati": "Oui",
+            "lon": d["lon"], "lat": d["lat"], "obs": d["obs"] or None}
+    for k, v in vals.items():
+        ws[f"{LI[k]}{r}"] = v
 ws.freeze_panes = "C2"
 ws.auto_filter.ref = f"A1:{get_column_letter(len(inst_cols))}{N_INST + 1}"
 
 # ----- Contrôles -----
-ctrl_cols = [
-    ("ID contrôle", 11, True, None, "@", "Identifiant unique du contrôle (ex. C-000011)."),
-    ("ID installation", 13, True, "installations", "@", "Choisir l'installation contrôlée (onglet Installations)."),
-    ("Commune", 16, False, None, None, None),
-    ("Adresse", 32, False, None, None, None),
-    ("Type de contrôle", 26, True, "Type de contrôle", None, None),
-    ("Date programmée", 12, True, None, DATE_FMT, None),
-    ("Date de réalisation", 12, True, None, DATE_FMT, "Date de la visite. Sans date, le prochain contrôle et la date limite de travaux ne peuvent pas être calculés."),
-    ("Résultat", 13, True, "Résultat", None, "À remplir une fois le contrôle réalisé. Une ligne avec un résultat compte comme contrôle réalisé."),
-    ("Motif de non-conformité", 34, True, "Motif de non-conformité", None, "Motif principal ; préciser les autres en observation."),
-    ("Classement", 26, True, "Classement", None, "Reprend les mentions (1) et (2) de la V3. Signification à confirmer par le service."),
-    ("Date limite travaux", 12, False, None, DATE_FMT, "Vente : date + délai vente. Classe 1 : date + délai classe 1. Sinon vide. Paramètres dans l'onglet Listes et paramètres."),
-    ("Prochain contrôle", 12, False, None, DATE_FMT, "Date de réalisation + périodicité."),
-    ("Date envoi rapport / courrier", 12, True, None, DATE_FMT, None),
-    ("Observations", 45, True, None, None, None),
-    ("Statut du contrôle", 16, False, None, None, None),
-]
-ws = ws_ct
-for j, (h, w, inp, lst, fmt, com) in enumerate(ctrl_cols, 1):
-    c = ws.cell(1, j, h); c.font = f_head; c.fill = fill_in_head if inp else fill_calc_head
-    c.alignment = center; c.border = border
-    if com:
-        c.comment = Comment(com, "Modèle V4")
-    ws.column_dimensions[get_column_letter(j)].width = w
-ws.row_dimensions[1].height = 45
-IA = f"Installations!$A$2:$A${N_INST + 1}"
+IA = IR("id")
 def ctrl_formulas(r):
-    m = f"MATCH(B{r},{IA},0)"
+    c = {k: f"{v}{r}" for k, v in LC.items()}
+    m = f"MATCH({c['inst']},{IA},0)"
     return {
-        "C": f'=IF(B{r}="","",IFERROR(INDEX(Installations!$C$2:$C${N_INST + 1},{m}),"ID inconnu"))',
-        "D": f'=IF(B{r}="","",IFERROR(TRIM(INDEX(Installations!$D$2:$D${N_INST + 1},{m})&" "&INDEX(Installations!$E$2:$E${N_INST + 1},{m})),""))',
-        "K": (f'=IF(OR(G{r}="",H{r}<>"Non conforme"),"",IF(E{r}="Vente immobilière",EDATE(G{r},12*P_DELAI_VENTE),'
-              f'IF(LEFT(J{r},1)="1",EDATE(G{r},12*P_DELAI_CLASSE1),"")))'),
-        "L": f'=IF(G{r}="","",EDATE(G{r},12*P_PERIODICITE))',
-        "O": f'=IF(B{r}="","",IF(H{r}<>"","Réalisé",IF(G{r}<>"","Résultat à saisir",IF(F{r}<>"","Programmé","À programmer"))))',
+        "insee": f'=IF({c["inst"]}="","",IFERROR(INDEX({IR("insee")},{m}),""))',
+        "commune": f'=IF({c["inst"]}="","",IFERROR(INDEX({IR("commune")},{m}),"ID inconnu"))',
+        "adresse": f'=IF({c["inst"]}="","",IFERROR(TRIM(INDEX({IR("num")},{m})&" "&INDEX({IR("voie")},{m})),""))',
+        "limite": (f'=IF(OR({c["dreal"]}="",{c["res"]}<>"Non conforme"),"",IF({c["type"]}="Vente immobilière",EDATE({c["dreal"]},12*P_DELAI_VENTE),'
+                   f'IF(LEFT({c["classe"]},1)="1",EDATE({c["dreal"]},12*P_DELAI_CLASSE1),"")))'),
+        "prochain": f'=IF({c["dreal"]}="","",EDATE({c["dreal"]},12*P_PERIODICITE))',
+        "statut": (f'=IF({c["inst"]}="","",IF({c["res"]}<>"","Réalisé",IF({c["dreal"]}<>"","Résultat à saisir",'
+                   f'IF({c["dprog"]}<>"","Programmé","À programmer"))))'),
     }
-for i in range(N_CTRL):
-    r = 2 + i
-    fs = ctrl_formulas(r)
-    for j, (h, w, inp, lst, fmt, com) in enumerate(ctrl_cols, 1):
-        col = get_column_letter(j)
-        c = ws.cell(r, j)
-        if not inp:
-            c.value = fs[col]
-        c.font = f_norm; c.border = border
-        c.fill = fill_in if inp else fill_calc
-        if fmt:
-            c.number_format = fmt
+ws = ws_ct
+write_header(ws, ctrl_cols)
+fill_rows(ws, ctrl_cols, N_CTRL, ctrl_formulas)
 for i, d in enumerate(controles):
     r = 2 + i
-    vals = {"A": f"C-{i + 1:06d}", "B": d["iid"], "E": "Fonctionnement et entretien (périodique)",
-            "H": d["res"], "I": d["motif"] or None, "J": d["classe"] or None, "N": d["obs"]}
-    for col, v in vals.items():
-        ws[f"{col}{r}"] = v
+    vals = {"id": f"C-{i + 1:06d}", "inst": d["iid"], "type": "Fonctionnement et entretien (périodique)",
+            "res": d["res"], "motif": d["motif"] or None, "classe": d["classe"] or None, "obs": d["obs"]}
+    for k, v in vals.items():
+        ws[f"{LC[k]}{r}"] = v
 ws.freeze_panes = "C2"
 ws.auto_filter.ref = f"A1:{get_column_letter(len(ctrl_cols))}{N_CTRL + 1}"
 
 # ----- validations -----
-def add_dv(ws, formula, rng, prompt=None):
+def add_dv(ws, formula, rng):
     dv = DataValidation(type="list", formula1=formula, allow_blank=True)
     dv.error = "Valeur hors liste. Choisissez dans le menu déroulant ou complétez l'onglet Listes et paramètres."
     dv.errorTitle = "Valeur non autorisée"; dv.showErrorMessage = True
     ws.add_data_validation(dv); dv.add(rng)
 
 for sheet, cols, nrows in ((ws_in, inst_cols, N_INST), (ws_ct, ctrl_cols, N_CTRL)):
-    for j, (h, w, inp, lst, fmt, com) in enumerate(cols, 1):
+    for j, (k, h, w, inp, lst, fmt, com) in enumerate(cols, 1):
         if not lst:
             continue
         col = get_column_letter(j)
         f = {"communes": f"Communes!$A$2:$A${N_COMM + 1}", "installations": IA}.get(lst) or list_ranges[lst]
         add_dv(sheet, f"={f}", f"{col}2:{col}{nrows + 1}")
-for col in ("F", "G", "M"):
-    dv = DataValidation(type="date", operator="between", formula1="DATE(1990,1,1)", formula2="DATE(2100,12,31)", allow_blank=True)
-    dv.error = "Saisir une date (jj/mm/aaaa)."; dv.showErrorMessage = True
-    ws_ct.add_data_validation(dv); dv.add(f"{col}2:{col}{N_CTRL + 1}")
+dv = DataValidation(type="date", operator="between", formula1="DATE(1990,1,1)", formula2="DATE(2100,12,31)", allow_blank=True)
+dv.error = "Saisir une date (jj/mm/aaaa)."; dv.showErrorMessage = True
+ws_ct.add_data_validation(dv)
+for k in ("ddem", "dprog", "dreal", "denvoi", "dfact"):
+    dv.add(f"{LC[k]}2:{LC[k]}{N_CTRL + 1}")
+dvn = DataValidation(type="decimal", operator="greaterThanOrEqual", formula1="0", allow_blank=True)
+dvn.error = "Saisir un nombre positif."; dvn.showErrorMessage = True
+ws_ct.add_data_validation(dvn); dvn.add(f"{LC['montant']}2:{LC['montant']}{N_CTRL + 1}")
+dvi = DataValidation(type="whole", operator="between", formula1="0", formula2="500", allow_blank=True)
+dvi.error = "Saisir un nombre entier."; dvi.showErrorMessage = True
+ws_in.add_data_validation(dvi)
+for k in ("hab", "eh"):
+    dvi.add(f"{LI[k]}2:{LI[k]}{N_INST + 1}")
 
 # ----- mises en forme conditionnelles -----
 green = PatternFill("solid", fgColor="C6EFCE"); red = PatternFill("solid", fgColor="FFC7CE")
 orange = PatternFill("solid", fgColor="FFEB9C"); grey = PatternFill("solid", fgColor="D9D9D9")
-rng = f"W2:W{N_INST + 1}"
-ws_in.conditional_formatting.add(rng, FormulaRule(formula=['$W2="Conforme"'], fill=green))
-ws_in.conditional_formatting.add(rng, FormulaRule(formula=['$W2="Non conforme"'], fill=red))
-ws_in.conditional_formatting.add(rng, FormulaRule(formula=['$W2="Non contrôlée"'], fill=grey))
-ws_in.conditional_formatting.add(f"Y2:Y{N_INST + 1}", FormulaRule(formula=['$Y2<>""'], fill=orange))
-ws_in.conditional_formatting.add(f"I2:I{N_INST + 1}", FormulaRule(formula=['AND($B2<>"",$I2="",$A2<>"")'], fill=orange))
-ws_ct.conditional_formatting.add(f"H2:H{N_CTRL + 1}", FormulaRule(formula=['$H2="Conforme"'], fill=green))
-ws_ct.conditional_formatting.add(f"H2:H{N_CTRL + 1}", FormulaRule(formula=['$H2="Non conforme"'], fill=red))
-ws_ct.conditional_formatting.add(f"G2:G{N_CTRL + 1}", FormulaRule(formula=['AND($H2<>"",$G2="")'], fill=orange))
-ws_ct.conditional_formatting.add(f"J2:J{N_CTRL + 1}", FormulaRule(formula=['AND($H2="Non conforme",$J2="")'], fill=orange))
+def cf(ws, L, key, n, formula, fill):
+    x = L[key]
+    ws.conditional_formatting.add(f"{x}2:{x}{n + 1}", FormulaRule(formula=[formula.format(**{k: f"${v}2" for k, v in L.items()})], fill=fill))
+for key in ("statut", "bstatut"):
+    cf(ws_in, LI, key, N_INST, '{%s}="Conforme"' % key, green)
+    cf(ws_in, LI, key, N_INST, 'LEFT({%s},12)="Non conforme"' % key, red)
+    cf(ws_in, LI, key, N_INST, '{%s}="Non contrôlée"' % key, grey)
+cf(ws_in, LI, "alerte", N_INST, '{alerte}<>""', orange)
+cf(ws_in, LI, "idu", N_INST, 'AND({insee}<>"",{idu}="",{id}<>"")', orange)
+cf(ws_ct, LC, "res", N_CTRL, '{res}="Conforme"', green)
+cf(ws_ct, LC, "res", N_CTRL, '{res}="Non conforme"', red)
+cf(ws_ct, LC, "dreal", N_CTRL, 'AND({res}<>"",{dreal}="")', orange)
+cf(ws_ct, LC, "classe", N_CTRL, 'AND({res}="Non conforme",{classe}="")', orange)
 
-# ----- Tableau de bord -----
+# ----- Tableau de bord (situation à date) -----
 ws = ws_tb
 ws["A1"] = "Suivi des contrôles d'assainissement non collectif – tableau de bord"; ws["A1"].font = f_title
-ws["A2"] = '="Situation au "&TEXT(TODAY(),"dd/mm/yyyy")'; ws["A2"].font = f_note
+ws["A2"] = '="Situation au "&TEXT(TODAY(),"dd/mm/yyyy")&" – pour les chiffres d\'une année passée, voir l\'onglet Bilan annuel"'; ws["A2"].font = f_note
 tb_heads = ["Code INSEE", "Commune", "Installations", "Contrôlées", "Non contrôlées", "Conformes",
             "Non conformes", "dont classe 1", "dont classe 2", "Taux de couverture", "Taux de conformité",
             "Contrôles programmés", "Travaux hors délai", "Contrôles à refaire", "Dates à compléter"]
@@ -429,14 +461,9 @@ for j, h in enumerate(tb_heads, 1):
     c = ws.cell(HR, j, h); c.font = f_head; c.fill = fill_calc_head; c.alignment = center; c.border = border
     ws.column_dimensions[get_column_letter(j)].width = widths[j - 1]
 ws.row_dimensions[HR].height = 32
-IB = f"Installations!$B$2:$B${N_INST + 1}"
-IW = f"Installations!$W$2:$W${N_INST + 1}"
-IT = f"Installations!$T$2:$T${N_INST + 1}"
-IX = f"Installations!$X$2:$X${N_INST + 1}"
-IY = f"Installations!$Y$2:$Y${N_INST + 1}"
+IB, IW, IT, IX, IY = IR("insee"), IR("statut"), IR("clast"), IR("prog"), IR("alerte")
 
 def tb_row(r, crit):
-    """crit : critère sur le code INSEE ('A5' ou '"*"' pour le total)"""
     return {
         3: f"=COUNTIFS({IB},{crit})",
         4: f"=C{r}-E{r}",
@@ -468,14 +495,202 @@ for i in range(N_COMM):
         c = ws.cell(r, j); c.font = f_norm; c.border = border
 for r in range(tr, tr + 1 + N_COMM):
     ws.cell(r, 10).number_format = "0.0%"; ws.cell(r, 11).number_format = "0.0%"
-    for j in range(3, 10):
-        ws.cell(r, j).number_format = "0"
-    for j in range(12, 16):
+    for j in list(range(3, 10)) + list(range(12, 16)):
         ws.cell(r, j).number_format = "0"
 ws.freeze_panes = f"C{tr + 1}"
 nr = tr + N_COMM + 2
 ws.cell(nr, 1, "Taux de couverture = installations contrôlées au moins une fois / installations recensées. "
                "Taux de conformité = conformes / contrôlées (statut du dernier contrôle réalisé).").font = f_note
+
+# ----- Bilan annuel -----
+ws = ws_bi
+ws.sheet_view.showGridLines = False
+for col, w in zip("ABCDEFGHIJKLMNOP", [3, 46, 14, 12, 3, 30, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12]):
+    ws.column_dimensions[col].width = w
+ws["B1"] = "Bilan annuel de l'activité du SPANC"; ws["B1"].font = f_title
+ws["B2"] = ("Choisir l'année en C4. Les chiffres de l'année ne comptent que les contrôles qui ont une date de réalisation ; "
+            "l'état au 31/12 repose sur le dernier contrôle daté jusqu'à cette date.")
+ws["B2"].font = f_note
+def lab(r, text, bold=False):
+    c = ws.cell(r, 2, text); c.font = f_bold if bold else f_norm; c.border = border; c.alignment = wrap_top
+def val(r, formula, fmt="0", col=3, bold=False):
+    c = ws.cell(r, col, formula); c.font = f_bold if bold else f_norm; c.border = border
+    c.fill = fill_calc; c.number_format = fmt; c.alignment = Alignment(horizontal="right")
+    return c
+def note(r, text, col=4):
+    c = ws.cell(r, col, text); c.font = f_note
+def section(r, text):
+    c = ws.cell(r, 2, text); c.font = f_sub
+
+lab(4, "Année du bilan", bold=True)
+c = ws["C4"]; c.value = 2026; c.font = Font(name=FONT, size=12, bold=True, color="0000FF"); c.fill = PatternFill("solid", fgColor="FFFF00")
+c.border = border; c.alignment = Alignment(horizontal="center"); c.number_format = "0"
+dvy = DataValidation(type="whole", operator="between", formula1="2000", formula2="2100", allow_blank=False)
+dvy.error = "Saisir une année (ex. 2026)."; dvy.showErrorMessage = True
+ws.add_data_validation(dvy); dvy.add("C4")
+note(4, "← à saisir")
+lab(5, "Du"); val(5, "=DATE($C$4,1,1)", DATE_FMT)
+lab(6, "Au"); val(6, "=DATE($C$4,12,31)", DATE_FMT)
+wb.defined_names["BILAN_DEBUT"] = DefinedName("BILAN_DEBUT", attr_text="'Bilan annuel'!$C$5")
+wb.defined_names["BILAN_FIN"] = DefinedName("BILAN_FIN", attr_text="'Bilan annuel'!$C$6")
+
+Cdr, Cres, Ctyp, Ccl = CR("dreal"), CR("res"), CR("type"), CR("classe")
+Cden, Cdem, Cmt, Cdf, Cins = CR("denvoi"), CR("ddem"), CR("montant"), CR("dfact"), CR("insee")
+Cinst = CR("inst")
+YR = f'{Cdr},">="&BILAN_DEBUT,{Cdr},"<="&BILAN_FIN,{Cres},"<>"'      # contrôles réalisés dans l'année
+def in_year(rng): return f"({rng}>=BILAN_DEBUT)*({rng}<=BILAN_FIN)*({rng}<>\"\")"
+
+r = 8
+section(r, "1. Activité de l'année"); r += 1
+types = LISTES["Type de contrôle"]
+act = [("Contrôles réalisés dans l'année", f"=COUNTIFS({YR})", "0", True, None)]
+for t in types:
+    act.append((f"   dont {t}", f'=COUNTIFS({YR},{Ctyp},"{t}")', "0", False, None))
+act += [
+    ("Résultat : conformes", f'=COUNTIFS({YR},{Cres},"Conforme")', "0", False, None),
+    ("Résultat : non conformes – classe 1", f'=COUNTIFS({YR},{Cres},"Non conforme",{Ccl},"1*")', "0", False, None),
+    ("Résultat : non conformes – classe 2", f'=COUNTIFS({YR},{Cres},"Non conforme",{Ccl},"2*")', "0", False, None),
+    ("Résultat : non conformes – classement à préciser", f'=COUNTIFS({YR},{Cres},"Non conforme")-C{{nc1}}-C{{nc2}}', "0", False, None),
+    ("Réhabilitations achevées (bonne exécution conforme)", f'=COUNTIFS({YR},{Ctyp},"Bonne exécution (réalisation)",{Cres},"Conforme")', "0", False,
+     "Installations mises en conformité dans l'année."),
+    ("Rapports / courriers envoyés dans l'année", f"=SUMPRODUCT({in_year(Cden)})", "0", False, None),
+    ("Délai moyen visite → envoi du rapport (jours)",
+     f'=IFERROR(SUMPRODUCT({in_year(Cdr)}*({Cden}<>"")*({Cden}-{Cdr}))/SUMPRODUCT({in_year(Cdr)}*({Cden}<>"")),"–")', "0", False,
+     "Contrôles réalisés dans l'année dont le rapport est envoyé."),
+    ("Délai moyen demande → visite (jours)",
+     f'=IFERROR(SUMPRODUCT({in_year(Cdr)}*({Cdem}<>"")*({Cdr}-{Cdem}))/SUMPRODUCT({in_year(Cdr)}*({Cdem}<>"")),"–")', "0", False,
+     "Contrôles réalisés dans l'année avec une date de demande (ventes, conception…)."),
+    ("Redevances facturées dans l'année (€)", f'=SUMIFS({Cmt},{Cdf},">="&BILAN_DEBUT,{Cdf},"<="&BILAN_FIN)', '#,##0 "€"', False, None),
+    ("Contrôles avec résultat mais sans date (non comptés)", f'=COUNTIFS({Cres},"<>",{Cdr},"")', "0", False,
+     "À compléter dans l'onglet Contrôles : ces contrôles ne sont rattachés à aucune année."),
+]
+rows_act = {}
+for label, f, fmt, bold, nt in act:
+    rows_act[label] = r
+    r += 1
+nc1 = rows_act["Résultat : non conformes – classe 1"]; nc2 = rows_act["Résultat : non conformes – classe 2"]
+for label, f, fmt, bold, nt in act:
+    rr = rows_act[label]
+    lab(rr, label, bold); val(rr, f.replace("{nc1}", str(nc1)).replace("{nc2}", str(nc2)), fmt, bold=bold)
+    if nt:
+        note(rr, nt)
+wn = rows_act["Contrôles avec résultat mais sans date (non comptés)"]
+ws.conditional_formatting.add(f"C{wn}", FormulaRule(formula=[f"$C${wn}>0"], fill=orange))
+
+r += 1
+section(r, "2. État du parc au 31 décembre"); r += 1
+BS, IB_, HAB = IR("bstatut"), IR("insee"), IR("hab")
+etat_start = r
+etat = [
+    ("Installations recensées", f'=COUNTIFS({IB_},"?*")', "0", True,
+     "Nombre actuel : le fichier ne date pas l'entrée des installations dans le parc."),
+    ("Installations contrôlées au moins une fois au 31/12", f'=COUNTIFS({IB_},"?*",{BS},"<>Non contrôlée")', "0", False, None),
+    ("Taux de couverture", f"=IF(C{r}=0,\"–\",C{r + 1}/C{r})", "0.0%", False, None),
+    ("Conformes", f'=COUNTIFS({IB_},"?*",{BS},"Conforme")', "0", False, None),
+    ("Non conformes – classe 1", f'=COUNTIFS({IB_},"?*",{BS},"Non conforme – classe 1")', "0", False, None),
+    ("Non conformes – classe 2", f'=COUNTIFS({IB_},"?*",{BS},"Non conforme – classe 2")', "0", False, None),
+    ("Non conformes – classement à préciser", f'=COUNTIFS({IB_},"?*",{BS},"Non conforme – à préciser")', "0", False, None),
+]
+for label, f, fmt, bold, nt in etat:
+    lab(r, label, bold); val(r, f, fmt, bold=bold)
+    if nt:
+        note(r, nt)
+    r += 1
+R_RECENS, R_CTRL = etat_start, etat_start + 1
+R_OK, R_NC1, R_NC2, R_NCX = etat_start + 3, etat_start + 4, etat_start + 5, etat_start + 6
+
+r += 1
+section(r, "3. Indicateurs du RPQS (rapport sur le prix et la qualité du service)"); r += 1
+note(r, "Définitions reprises de l'arrêté du 2 mai 2007 modifié (indicateurs SISPEA) – à vérifier avec les fiches officielles avant la première déclaration.", col=2)
+r += 1
+lab(r, "D301.0 – Nombre d'habitants desservis par le SPANC (estimation)", True)
+val(r, f"=SUM({HAB})", "#,##0", bold=True)
+note(r, f'=COUNTIFS({IB_},"?*",{HAB},"")&" installation(s) sans estimation du nombre d\'habitants"')
+r += 1
+lab(r, "P301.3 – Taux de conformité des dispositifs d'ANC", True)
+val(r, f'=IF(C{R_CTRL}=0,"–",(C{R_OK}+C{R_NC2})/C{R_CTRL})', "0.0%", bold=True)
+note(r, "(conformes + non conformes sans danger, c.-à-d. classe 2) / installations contrôlées depuis la création du service, au 31/12.")
+r += 1
+R_D302 = r
+lab(r, "D302.0 – Indice de mise en œuvre de l'ANC (0 à 140)", True)
+r += 1
+comp = [
+    ("A", "Délimitation des zones d'assainissement non collectif par délibération", 20),
+    ("A", "Application d'un règlement du SPANC approuvé par délibération", 20),
+    ("A", "Vérification de la conception et de l'exécution des installations réalisées ou réhabilitées depuis moins de 8 ans", 30),
+    ("A", "Diagnostic de bon fonctionnement et d'entretien des autres installations", 30),
+    ("B", "Service capable d'assurer, à la demande du propriétaire, l'entretien des installations", 10),
+    ("B", "Service capable d'assurer, à la demande du propriétaire, les travaux de réalisation et de réhabilitation", 20),
+    ("B", "Service capable d'assurer, à la demande du propriétaire, le traitement des matières de vidange", 10),
+]
+hdr = [(2, "Élément (partie A obligatoire, partie B facultative)"), (3, "Mis en œuvre ?"), (4, "Points")]
+for col, h in hdr:
+    c = ws.cell(r, col, h); c.font = f_head; c.fill = fill_calc_head; c.alignment = center; c.border = border
+r += 1
+first = r
+dvo = DataValidation(type="list", formula1=f"={list_ranges['Oui / Non']}", allow_blank=True)
+ws.add_data_validation(dvo)
+for part, label, pts in comp:
+    lab(r, f"{part} – {label}")
+    c = ws.cell(r, 3); c.font = Font(name=FONT, size=10, color="0000FF"); c.fill = fill_in; c.border = border
+    c.alignment = Alignment(horizontal="center"); dvo.add(f"C{r}")
+    val(r, f'=IF(C{r}="Oui",{pts},0)', "0", col=4)
+    r += 1
+lastA, firstB, last = first + 3, first + 4, r - 1
+lab(r, "Indice D302.0", True)
+val(r, f"=SUM(D{first}:D{lastA})+IF(SUM(D{first}:D{lastA})=100,SUM(D{firstB}:D{last}),0)", "0", col=4, bold=True)
+note(r, "La partie B n'est comptée que si la partie A atteint 100 points.", col=5)
+val(R_D302, f"=D{r}", "0", bold=True)
+r += 2
+
+section(r, "4. Répartition mensuelle de l'année"); r += 1
+mr = r
+for j, h in enumerate(["Mois", "Contrôles réalisés", "Rapports envoyés"]):
+    c = ws.cell(mr, 2 + j, h); c.font = f_head; c.fill = fill_calc_head; c.alignment = center; c.border = border
+mois = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"]
+for m in range(12):
+    rr = mr + 1 + m
+    d0, d1 = f"DATE($C$4,{m + 1},1)", f"DATE($C$4,{m + 2},1)"
+    lab(rr, mois[m])
+    val(rr, f'=COUNTIFS({Cdr},">="&{d0},{Cdr},"<"&{d1},{Cres},"<>")', col=3)
+    val(rr, f'=COUNTIFS({Cden},">="&{d0},{Cden},"<"&{d1})', col=4)
+lab(mr + 13, "Total", True)
+val(mr + 13, f"=SUM(C{mr + 1}:C{mr + 12})", col=3, bold=True)
+val(mr + 13, f"=SUM(D{mr + 1}:D{mr + 12})", col=4, bold=True)
+r = mr + 15
+
+section(r, "5. Détail par commune"); r += 1
+ch = ["Code INSEE", "Commune", "Installations", "Contrôlées au 31/12", "Couverture", "Contrôles dans l'année",
+      "Conformes (année)", "Non conformes (année)", "Réhabilitations (année)", "Conformes au 31/12",
+      "NC classe 1 au 31/12", "NC classe 2 au 31/12", "P301.3", "Habitants (estim.)"]
+for j, h in enumerate(ch):
+    col = 2 + j
+    c = ws.cell(r, col, h); c.font = f_head; c.fill = fill_calc_head; c.alignment = center; c.border = border
+ws.row_dimensions[r].height = 42
+r += 1
+for i in range(N_COMM):
+    rr = r + i
+    ins = f"$B{rr}"
+    f = {
+        2: f'=IF(Communes!A{2 + i}="","",Communes!A{2 + i})',
+        3: f'=IF(B{rr}="","",Communes!B{2 + i})',
+        4: f'=IF({ins}="","",COUNTIFS({IB_},{ins}))',
+        5: f'=IF({ins}="","",COUNTIFS({IB_},{ins},{BS},"<>Non contrôlée"))',
+        6: f'=IF(OR({ins}="",N(D{rr})=0),"",E{rr}/D{rr})',
+        7: f'=IF({ins}="","",COUNTIFS({YR},{Cins},{ins}))',
+        8: f'=IF({ins}="","",COUNTIFS({YR},{Cins},{ins},{Cres},"Conforme"))',
+        9: f'=IF({ins}="","",COUNTIFS({YR},{Cins},{ins},{Cres},"Non conforme"))',
+        10: f'=IF({ins}="","",COUNTIFS({YR},{Cins},{ins},{Ctyp},"Bonne exécution (réalisation)",{Cres},"Conforme"))',
+        11: f'=IF({ins}="","",COUNTIFS({IB_},{ins},{BS},"Conforme"))',
+        12: f'=IF({ins}="","",COUNTIFS({IB_},{ins},{BS},"Non conforme – classe 1"))',
+        13: f'=IF({ins}="","",COUNTIFS({IB_},{ins},{BS},"Non conforme – classe 2"))',
+        14: f'=IF(OR({ins}="",N(E{rr})=0),"",(K{rr}+M{rr})/E{rr})',
+        15: f'=IF({ins}="","",SUMIFS({HAB},{IB_},{ins}))',
+    }
+    for col, fm in f.items():
+        c = ws.cell(rr, col, fm); c.font = f_norm; c.border = border
+        c.number_format = "0.0%" if col in (6, 14) else ("@" if col in (2, 3) else "0")
+ws.freeze_panes = "A7"
 
 # ----- Lisez-moi -----
 ws = ws_lm
@@ -485,7 +700,8 @@ lines = [
     ("n", "Version restructurée de « Liste contrôles Rumesnil V3 ». Conçue pour plusieurs communes et pour alimenter un futur outil cartographique."),
     ("", ""),
     ("s", "Organisation du classeur"),
-    ("r", "Tableau de bord", "Indicateurs par commune et pour tout le territoire. Entièrement calculé : rien à saisir."),
+    ("r", "Tableau de bord", "Situation à date (aujourd'hui), par commune et pour tout le territoire. Entièrement calculé : rien à saisir."),
+    ("r", "Bilan annuel", "Bilan d'une année au choix (cellule C4) : activité de l'année, état du parc au 31/12, indicateurs du RPQS (D301.0, P301.3, D302.0), répartition mensuelle, détail par commune. Seules la cellule de l'année et les réponses Oui/Non du D302.0 sont à saisir."),
     ("r", "Installations", "UNE LIGNE PAR INSTALLATION. Adresse, parcelle, caractéristiques. Les colonnes grises (statut, dernier contrôle, alertes…) se calculent seules à partir de l'onglet Contrôles."),
     ("r", "Contrôles", "UNE LIGNE PAR CONTRÔLE (visite). Une installation contrôlée plusieurs fois a plusieurs lignes : l'historique est conservé."),
     ("r", "Communes", "Liste des communes du territoire (code INSEE, nom, préfixe cadastral). À compléter avant d'ajouter des installations d'une nouvelle commune."),
@@ -505,6 +721,14 @@ lines = [
     ("r", "6.", "Une installation sur plusieurs parcelles : parcelle principale en Section / N° parcelle, les autres dans « Autres parcelles »."),
     ("r", "7.", "Données personnelles : aucun nom, prénom ni adresse personnelle de propriétaire dans ce fichier. Seules la catégorie de propriétaire et l'occupation sont conservées."),
     ("r", "8.", "Formules préparées pour 1 500 installations et 5 000 contrôles."),
+    ("r", "9.", "Pour que l'activité compte dans le bilan : date de réalisation (obligatoire), date d'envoi du rapport, et si possible date de la demande, code agent, redevance et date de facturation."),
+    ("r", "10.", "Une réhabilitation se suit par les contrôles : contrôle de conception, puis contrôle de bonne exécution. Une bonne exécution « Conforme » compte comme mise en conformité."),
+    ("", ""),
+    ("s", "Clôture annuelle (en janvier)"),
+    ("r", "1.", "Compléter les données de l'année écoulée (dates, rapports, redevances). Le bilan signale les contrôles sans date."),
+    ("r", "2.", "Dans Bilan annuel, saisir l'année écoulée en C4 et renseigner les éléments du D302.0."),
+    ("r", "3.", "Figer le bilan : clic droit sur l'onglet Bilan annuel > Déplacer ou copier > Créer une copie, renommer la copie « Bilan AAAA (figé) », puis tout sélectionner > Copier > Collage spécial > Valeurs. Les chiffres présentés aux élus ne bougeront plus."),
+    ("r", "4.", "Préparer la campagne de l'année : filtrer Installations sur « Prochain contrôle » et « Non contrôlée », puis saisir les contrôles programmés."),
     ("", ""),
     ("s", "Reprise des données de la V3 (Rumesnil)"),
     ("r", "Installations", f"{len(installations)} installations reprises (62 lignes en V3 : B0092 et B0091 au 72 Route de Repentigny avaient des cellules fusionnées et sont regroupées en une installation)."),
@@ -516,6 +740,7 @@ lines = [
     ("s", "Points à confirmer par le service"),
     ("r", "Classement (1) / (2)", "Interprété comme : 1 = danger sanitaire ou risque environnemental avéré (travaux sous 4 ans), 2 = non-conformité sans danger avéré (travaux sous 1 an en cas de vente)."),
     ("r", "Périodicité", "10 ans par défaut : à aligner sur le règlement de service du SPANC (onglet Listes et paramètres)."),
+    ("r", "Indicateurs RPQS", "Définitions de D301.0, P301.3 et D302.0 reprises de l'arrêté du 2 mai 2007 modifié : à vérifier avec les fiches SISPEA avant la première déclaration."),
     ("r", "Colonnes V3 non reprises", "« Conception » et « Envoi courrier » étaient vides. La conception est devenue un type de contrôle ; l'envoi du courrier une date dans Contrôles."),
     ("r", "Adresses", "Voir la colonne Observations de l'onglet Installations (doublon possible au 1418 Route de Druval, lieux-dits absents de la BAN, n° de voie manquants)."),
 ]
@@ -544,6 +769,7 @@ for s in (ws_lm, ws_tb):
     s.sheet_view.showGridLines = False
 ws_lm.sheet_properties.tabColor = "1F4E78"
 ws_tb.sheet_properties.tabColor = "1F4E78"
+ws_bi.sheet_properties.tabColor = "1F4E78"
 ws_li.sheet_properties.tabColor = "7F7F7F"
 ws_co.sheet_properties.tabColor = "7F7F7F"
 wb.active = 0
