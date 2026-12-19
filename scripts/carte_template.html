@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suivi des contrôles ANC – carte</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+:root{
+  --rouge:#B91E27; --vert:#B1B993;
+  --c-nc:#9CA3AF; --c-ok:#3E8E41; --c-nc2:#E8912D; --c-nc1:#B91E27; --c-ncx:#8E5A9E; --c-prog:#1D4ED8;
+  --txt:#1f2328; --muted:#5f6670; --line:#e3e5e8; --bg:#f7f7f5; --panel:#ffffff;
+  font-family: Calibri, "Segoe UI", system-ui, sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;color:var(--txt);background:var(--bg);font-size:14px}
+body{display:flex;flex-direction:column;height:100vh}
+header{background:#fff;border-bottom:4px solid var(--rouge);padding:10px 18px;display:flex;align-items:flex-end;gap:16px;flex:0 0 auto}
+header .eyebrow{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--rouge);font-weight:700}
+header h1{margin:2px 0 0;font-size:21px;font-weight:700}
+header .src{margin-left:auto;font-size:12px;color:var(--muted);text-align:right}
+main{flex:1 1 auto;display:flex;min-height:0}
+aside{width:300px;flex:0 0 300px;background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:12px 14px 20px}
+aside h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:16px 0 6px;border-bottom:1px solid var(--line);padding-bottom:4px}
+aside h2:first-child{margin-top:0}
+label.row{display:flex;align-items:center;gap:8px;padding:3px 0;cursor:pointer}
+select,input[type=search]{width:100%;padding:6px 8px;border:1px solid #cfd3d8;border-radius:4px;font:inherit;background:#fff}
+.field{margin-bottom:8px}
+.field > span{display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
+.drop{border:2px dashed #cfd3d8;border-radius:6px;padding:10px;text-align:center;color:var(--muted);font-size:12.5px;cursor:pointer;background:#fafafa}
+.drop.over{border-color:var(--rouge);background:#fff4f4}
+.drop b{color:var(--txt)}
+.msg{font-size:12px;margin-top:6px;color:var(--muted)}
+.msg.err{color:var(--rouge)}
+.legend .sw{width:14px;height:14px;border-radius:50%;flex:0 0 14px;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+.legend .sw.ring{background:#fff;border:3px solid var(--c-prog);box-shadow:none}
+.legend .cnt{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;font-size:13px;padding:6px 10px;border:1px solid #cfd3d8;background:#fff;border-radius:4px;cursor:pointer}
+button:hover{border-color:var(--rouge);color:var(--rouge)}
+button.primary{background:var(--rouge);border-color:var(--rouge);color:#fff}
+button.primary:hover{background:#9a1820;color:#fff}
+.note{font-size:11.5px;color:var(--muted);line-height:1.35;margin-top:6px}
+.mapcol{flex:1 1 auto;display:flex;flex-direction:column;min-width:0;height:100%}
+.stats{display:flex;flex-wrap:wrap;gap:0;background:#fff;border-bottom:1px solid var(--line);flex:0 0 auto}
+.stat{padding:7px 14px;border-right:1px solid var(--line);min-width:96px}
+.stat .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.stat.ok .v{color:var(--c-ok)} .stat.nc1 .v{color:var(--c-nc1)} .stat.nc2 .v{color:var(--c-nc2)} .stat.al .v{color:#b45309}
+#map{position:relative;flex:1 1 auto;height:0;background:#eef0ee}
+.tablewrap{flex:0 0 auto;height:0;overflow:auto;background:#fff;border-top:1px solid var(--line);transition:height .15s}
+.tablewrap.open{height:36vh}
+.tbar{display:flex;align-items:center;gap:10px;padding:5px 12px;background:#fff;border-top:1px solid var(--line);flex:0 0 auto;font-size:12.5px;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{padding:5px 8px;border-bottom:1px solid #eef0f2;text-align:left;white-space:nowrap}
+th{position:sticky;top:0;background:#f3f4f6;cursor:pointer;user-select:none;font-weight:700;z-index:1}
+th.sorted::after{content:" ▲";font-size:10px} th.sorted.desc::after{content:" ▼"}
+tbody tr{cursor:pointer} tbody tr:hover{background:#fbf3f3} tbody tr.sel{background:#fde8e9}
+.pill{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11.5px;color:#fff;font-weight:600}
+.alert{color:#b45309;font-weight:600}
+.leaflet-popup-content{font-family:Calibri,"Segoe UI",system-ui,sans-serif;font-size:13px;margin:10px 12px;min-width:290px}
+.pp h3{margin:0 0 2px;font-size:15px}
+.pp .sub{color:var(--muted);margin-bottom:6px}
+.pp dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:6px 0}
+.pp dt{color:var(--muted)} .pp dd{margin:0}
+.pp .hist{margin-top:6px;border-top:1px solid var(--line);padding-top:5px}
+.pp .hist table{font-size:12px} .pp .hist td,.pp .hist th{padding:2px 5px;position:static}
+.pp .obs{font-size:12px;color:var(--muted);margin-top:5px;white-space:normal}
+.loading{position:absolute;z-index:500;top:10px;left:50%;transform:translateX(-50%);background:#fff;border:1px solid var(--line);border-radius:4px;padding:5px 10px;font-size:12.5px;box-shadow:0 1px 4px rgba(0,0,0,.12);display:none}
+@media (max-width:840px){
+  main{flex-direction:column}
+  aside{width:100%;flex:0 0 auto;max-height:42vh;border-right:0;border-bottom:1px solid var(--line)}
+  .mapcol{height:auto;flex:1 1 auto;min-height:60vh}
+  header .src{display:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="eyebrow">NCPA · SPANC – Assainissement non collectif</div>
+    <h1>Suivi des contrôles ANC</h1>
+  </div>
+  <div class="src" id="src"></div>
+</header>
+<main>
+  <aside>
+    <h2>Données</h2>
+    <div class="drop" id="drop">Glisser ici le fichier <b>Suivi contrôles ANC (modèle V4)</b><br>ou cliquer pour le choisir
+      <input type="file" id="file" accept=".xlsx,.xlsm" hidden>
+    </div>
+    <div class="msg" id="msg"></div>
+
+    <h2>Filtres</h2>
+    <div class="field"><span>Commune</span><select id="fCommune"></select></div>
+    <div class="field"><span>Recherche (ID, adresse, parcelle)</span><input type="search" id="fSearch" placeholder="ex. Repentigny, B0092…"></div>
+    <div class="field"><span>Alerte</span>
+      <select id="fAlert">
+        <option value="">Toutes les installations</option>
+        <option value="any">Avec une alerte</option>
+        <option value="Travaux hors délai">Travaux hors délai</option>
+        <option value="Contrôle à refaire">Contrôle à refaire</option>
+        <option value="Date de contrôle à compléter">Date de contrôle à compléter</option>
+      </select>
+    </div>
+    <label class="row"><input type="checkbox" id="fProg"> Contrôle programmé uniquement</label>
+
+    <h2>Légende – statut (dernier contrôle)</h2>
+    <div class="legend" id="legend"></div>
+    <div class="note">Cocher / décocher pour filtrer. Les compteurs suivent les autres filtres.</div>
+
+    <h2>Affichage</h2>
+    <label class="row"><input type="checkbox" id="oParcels" checked> Parcelles des installations</label>
+    <label class="row"><input type="checkbox" id="oCadastre"> Cadastre IGN (toutes parcelles)</label>
+
+    <h2>Exports</h2>
+    <div class="btns">
+      <button id="xPoints">GeoJSON points</button>
+      <button id="xParcels">GeoJSON parcelles</button>
+      <button id="xCsv">CSV</button>
+    </div>
+    <div class="note">Exports limités aux installations affichées (filtres actifs). GeoJSON en WGS84 [longitude, latitude], réimportable dans QGIS.</div>
+    <div class="note" style="margin-top:12px">Les statuts sont recalculés à partir des onglets <i>Installations</i> et <i>Contrôles</i> du fichier : le dernier contrôle est la dernière ligne qui a un résultat. Le fichier Excel reste la source de référence ; la carte ne le modifie pas.</div>
+  </aside>
+  <section class="mapcol">
+    <div class="stats" id="stats"></div>
+    <div id="map"><div class="loading" id="loading"></div></div>
+    <div class="tbar"><button id="tToggle">Afficher le tableau</button><span id="tInfo"></span></div>
+    <div class="tablewrap" id="tablewrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+  </section>
+</main>
+<script>
+"use strict";
+const DEFAULT_DATA = /*__DATA__*/null;
+
+/* ---------- statuts : source unique pour carte, légende et tableau ---------- */
+const STATUTS = [
+  {k:"nc1", label:"Non conforme – classe 1", color:"#B91E27"},
+  {k:"nc2", label:"Non conforme – classe 2", color:"#E8912D"},
+  {k:"ncx", label:"Non conforme – classement à préciser", color:"#8E5A9E"},
+  {k:"ok",  label:"Conforme", color:"#3E8E41"},
+  {k:"none",label:"Non contrôlée", color:"#9CA3AF"},
+];
+const ST = Object.fromEntries(STATUTS.map(s => [s.k, s]));
+const PROG_COLOR = "#1D4ED8";
+
+/* ---------- utilitaires ---------- */
+const $ = id => document.getElementById(id);
+const esc = v => v == null ? "" : String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const fmtD = s => s ? s.slice(8,10) + "/" + s.slice(5,7) + "/" + s.slice(0,4) : "";
+const todayIso = (() => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); })();
+function addYears(iso, n){
+  if (!iso || n == null || isNaN(n)) return null;
+  const y = +iso.slice(0,4) + Math.floor(n), m = iso.slice(5,7), d = iso.slice(8,10);
+  let r = y + "-" + m + "-" + d;
+  if (m === "02" && d === "29" && !(y%4===0 && (y%100!==0 || y%400===0))) r = y + "-02-28";
+  return r;
+}
+const str = v => v == null ? "" : String(v).trim();
+function parcelIdu(insee, prefixe, section, numero){
+  if (!insee || !section || numero == null || numero === "") return null;
+  const num = String(numero).replace(/\D/g,"");
+  if (!num) return null;
+  return insee + (prefixe || "000") + String(section).toUpperCase().padStart(2,"0") + num.padStart(4,"0");
+}
+function parseAutres(txt, insee, prefixe){
+  return str(txt).split(/[;,\s]+/).filter(Boolean).map(p => {
+    const m = p.toUpperCase().match(/^([A-Z0-9]{0,2}?[A-Z]{1,2})0*(\d{1,4})$/);
+    return m ? parcelIdu(insee, prefixe, m[1], m[2]) : null;
+  }).filter(Boolean);
+}
+
+/* ---------- lecture du fichier V4 ---------- */
+const COLS = {
+  communes: {sheet:"Communes", map:{insee:"Code INSEE", nom:"Commune", prefixe:"Préfixe cadastral"}},
+  installations: {sheet:"Installations", map:{id:"ID installation", insee:"Code INSEE", num:"N° voie", voie:"Voie", section:"Section", numero:"N° parcelle", autres:"Autres parcelles", cat:"Catégorie propriétaire", occ:"Occupation", bati:"Bâti", filiere:"Type de filière", lon:"Longitude", lat:"Latitude", obs:"Observations"}},
+  controles: {sheet:"Contrôles", map:{id:"ID contrôle", inst:"ID installation", type:"Type de contrôle", dprog:"Date programmée", dreal:"Date de réalisation", res:"Résultat", motif:"Motif de non-conformité", classe:"Classement", denvoi:"Date envoi rapport / courrier", obs:"Observations"}},
+};
+const DATE_KEYS = new Set(["dprog","dreal","denvoi"]);
+const norm = s => str(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+/g," ");
+function cellToIso(v){
+  if (v == null || v === "") return null;
+  if (typeof v === "number"){ const p = XLSX.SSF.parse_date_code(v); return p ? p.y + "-" + String(p.m).padStart(2,"0") + "-" + String(p.d).padStart(2,"0") : null; }
+  const s = String(v).trim(), m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return m[3] + "-" + m[2].padStart(2,"0") + "-" + m[1].padStart(2,"0");
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0,10);
+  return null;
+}
+function readWorkbook(buf, filename){
+  const wb = XLSX.read(buf, {type:"array", cellDates:false});
+  const out = {source: filename};
+  for (const [key, def] of Object.entries(COLS)){
+    const ws = wb.Sheets[def.sheet];
+    if (!ws) throw new Error("Onglet « " + def.sheet + " » introuvable : ce n'est pas un fichier au format du modèle V4.");
+    const aoa = XLSX.utils.sheet_to_json(ws, {header:1, raw:true, defval:null});
+    const hdr = (aoa[0] || []).map(norm);
+    const idx = {};
+    for (const [k, h] of Object.entries(def.map)){
+      const i = hdr.indexOf(norm(h));
+      if (i < 0) throw new Error("Colonne « " + h + " » introuvable dans l'onglet « " + def.sheet + " ».");
+      idx[k] = i;
+    }
+    out[key] = aoa.slice(1).filter(r => r && str(r[0]) !== "").map(r => {
+      const o = {};
+      for (const [k, i] of Object.entries(idx)) o[k] = DATE_KEYS.has(k) ? cellToIso(r[i]) : (r[i] === undefined ? null : r[i]);
+      return o;
+    });
+  }
+  // paramètres
+  const p = {perio:10, delai1:4, delaiVente:1};
+  const wp = wb.Sheets["Listes et paramètres"];
+  if (wp){
+    for (const r of XLSX.utils.sheet_to_json(wp, {header:1, raw:true, defval:null})){
+      const lab = norm(r[0]), v = r[1];
+      if (typeof v !== "number") continue;
+      if (lab.startsWith("periodicite")) p.perio = v;
+      else if (lab.includes("classe 1")) p.delai1 = v;
+      else if (lab.includes("apres une vente")) p.delaiVente = v;
+    }
+  }
+  out.params = p;
+  return out;
+}
+
+/* ---------- calcul des statuts (même logique que le classeur) ---------- */
+function compute(data){
+  const P = data.params;
+  const communes = {};
+  for (const c of data.communes) communes[str(c.insee)] = {nom: str(c.nom), prefixe: str(c.prefixe) || "000"};
+  const byInst = {};
+  for (const c of data.controles){ (byInst[str(c.inst)] ||= []).push(c); }
+  return data.installations.map(i => {
+    const insee = str(i.insee), com = communes[insee] || {nom: "Code " + insee, prefixe: "000"};
+    const ctrls = byInst[str(i.id)] || [];
+    const real = ctrls.filter(c => str(c.res) !== "");
+    const last = real[real.length - 1] || null;
+    let statut = "none", limite = null, prochain = null;
+    if (last){
+      const res = str(last.res), cl = str(last.classe);
+      if (res === "Conforme") statut = "ok";
+      else statut = cl.startsWith("1") ? "nc1" : cl.startsWith("2") ? "nc2" : "ncx";
+      if (last.dreal){
+        prochain = addYears(last.dreal, P.perio);
+        if (res === "Non conforme"){
+          if (str(last.type) === "Vente immobilière") limite = addYears(last.dreal, P.delaiVente);
+          else if (cl.startsWith("1")) limite = addYears(last.dreal, P.delai1);
+        }
+      }
+    }
+    const prog = ctrls.find(c => !str(c.res) && !c.dreal && c.dprog);
+    let alerte = "";
+    if (limite && limite < todayIso) alerte = "Travaux hors délai";
+    else if (prochain && prochain < todayIso) alerte = "Contrôle à refaire";
+    else if (last && !last.dreal) alerte = "Date de contrôle à compléter";
+    const idu = parcelIdu(insee, com.prefixe, i.section, i.numero);
+    const parcelle = i.section ? String(i.section).toUpperCase() + String(i.numero ?? "").padStart(4,"0") : "";
+    return {
+      id: str(i.id), insee, commune: com.nom,
+      adresse: [str(i.num), str(i.voie)].filter(Boolean).join(" "),
+      parcelle, autres: str(i.autres), idu, idus: [idu, ...parseAutres(i.autres, insee, com.prefixe)].filter(Boolean),
+      cat: str(i.cat), occ: str(i.occ), bati: str(i.bati), filiere: str(i.filiere), obs: str(i.obs),
+      lat: typeof i.lat === "number" ? i.lat : parseFloat(i.lat), lon: typeof i.lon === "number" ? i.lon : parseFloat(i.lon),
+      ctrls, nb: real.length, last, statut, limite, prochain, alerte,
+      prog: prog ? (prog.dprog || "oui") : null,
+    };
+  });
+}
+
+/* ---------- carte ---------- */
+const map = L.map("map", {zoomControl:true, preferCanvas:false}).setView([49.2, 0.1], 11);
+map.createPane("parcels"); map.getPane("parcels").style.zIndex = 390;
+const plan = L.maplibreGL({
+  style: "https://tiles.openfreemap.org/styles/positron",
+  attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank">contributeurs OpenStreetMap</a>'
+}).addTo(map);
+const sat = L.tileLayer("https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image%2Fjpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}",
+  {maxZoom:21, maxNativeZoom:19, attribution:"© IGN / Géoplateforme"});
+const cadastre = L.tileLayer("https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=CADASTRALPARCELS.PARCELS&STYLE=bdparcellaire&FORMAT=image%2Fpng&TILEMATRIXSET=PM_0_20&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}",
+  {maxZoom:21, maxNativeZoom:20, minZoom:13, opacity:.8, attribution:"Cadastre © IGN / Géoplateforme"});
+L.control.layers({"Plan": plan, "Satellite (IGN)": sat}, null, {position:"topright", collapsed:false}).addTo(map);
+L.control.scale({imperial:false}).addTo(map);
+const markerLayer = L.layerGroup().addTo(map);
+const parcelLayer = L.layerGroup().addTo(map);
+
+/* ---------- géométries cadastrales (API Carto IGN, par commune) ---------- */
+const geomCache = {};          // idu -> GeoJSON geometry
+const communeLoaded = {};      // insee -> Promise
+function loadCommuneParcels(insee){
+  if (communeLoaded[insee]) return communeLoaded[insee];
+  communeLoaded[insee] = (async () => {
+    let start = 0;
+    for (let guard = 0; guard < 40; guard++){
+      const r = await fetch("https://apicarto.ign.fr/api/cadastre/parcelle?code_insee=" + insee + "&_limit=1000&_start=" + start);
+      if (!r.ok) throw new Error("API Carto " + r.status);
+      const j = await r.json();
+      for (const f of j.features || []) geomCache[f.properties.idu] = f.geometry;
+      const n = (j.features || []).length;
+      if (n < 1000) break;
+      start += n;
+    }
+  })();
+  return communeLoaded[insee];
+}
+
+/* ---------- état ---------- */
+let DATA = null, ITEMS = [], VIEW = [], selId = null;
+const byId = {};
+const statusOn = Object.fromEntries(STATUTS.map(s => [s.k, true]));
+let sortKey = "id", sortDesc = false, tableOpen = false;
+
+function setSource(text){ $("src").innerHTML = text; }
+function setMsg(t, err){ const m = $("msg"); m.textContent = t; m.className = "msg" + (err ? " err" : ""); }
+
+function load(data){
+  DATA = data;
+  ITEMS = compute(data);
+  for (const k in byId) delete byId[k];
+  ITEMS.forEach(it => byId[it.id] = it);
+  const ids = new Set(), dup = [];
+  ITEMS.forEach(it => { if (ids.has(it.id)) dup.push(it.id); ids.add(it.id); });
+  const orphan = data.controles.filter(c => !byId[str(c.inst)]).length;
+  const nopos = ITEMS.filter(it => isNaN(it.lat) || isNaN(it.lon)).length;
+  const warn = [];
+  if (dup.length) warn.push(dup.length + " ID d'installation en double");
+  if (orphan) warn.push(orphan + " contrôle(s) rattaché(s) à un ID inconnu");
+  if (nopos) warn.push(nopos + " installation(s) sans coordonnées (placées sur leur parcelle si elle est trouvée)");
+  setMsg(ITEMS.length + " installations, " + data.controles.length + " contrôles chargés." + (warn.length ? " Attention : " + warn.join(" ; ") + "." : ""), warn.length > 0);
+  setSource("Source : " + esc(data.source || "fichier") + "<br>Situation au " + fmtD(todayIso));
+  // communes
+  const sel = $("fCommune"), prev = sel.value;
+  const coms = [...new Map(ITEMS.map(it => [it.insee, it.commune])).entries()].sort((a,b) => a[1].localeCompare(b[1]));
+  sel.innerHTML = '<option value="">Tout le territoire (' + coms.length + ' commune' + (coms.length > 1 ? "s" : "") + ')</option>' +
+    coms.map(([k,n]) => '<option value="' + esc(k) + '">' + esc(n) + ' (' + esc(k) + ')</option>').join("");
+  if (coms.some(c => c[0] === prev)) sel.value = prev;
+  selId = null;
+  render(true);
+  fetchGeometries();
+}
+
+async function fetchGeometries(){
+  const insees = [...new Set(ITEMS.map(it => it.insee))].filter(Boolean);
+  const lo = $("loading");
+  lo.style.display = "block"; lo.textContent = "Chargement des parcelles cadastrales…";
+  const fails = [];
+  await Promise.all(insees.map(i => loadCommuneParcels(i).catch(() => { fails.push(i); delete communeLoaded[i]; })));
+  const missing = ITEMS.filter(it => it.idu && !geomCache[it.idu]).map(it => it.id);
+  if (fails.length) { lo.textContent = "Parcelles indisponibles pour " + fails.join(", ") + " (affichage en points)"; setTimeout(() => lo.style.display = "none", 5000); }
+  else if (missing.length) { lo.textContent = missing.length + " parcelle(s) introuvable(s) au cadastre : " + missing.slice(0,5).join(", ") + (missing.length > 5 ? "…" : ""); setTimeout(() => lo.style.display = "none", 7000); }
+  else lo.style.display = "none";
+  // positionne les installations sans coordonnées au centre de leur parcelle
+  for (const it of ITEMS){
+    if ((isNaN(it.lat) || isNaN(it.lon)) && it.idu && geomCache[it.idu]){
+      const c = L.geoJSON(geomCache[it.idu]).getBounds().getCenter(); it.lat = c.lat; it.lon = c.lng; it.posParcelle = true;
+    }
+  }
+  render(false);
+}
+
+/* ---------- filtres ---------- */
+function baseFilter(it){
+  const com = $("fCommune").value, q = norm($("fSearch").value), al = $("fAlert").value;
+  if (com && it.insee !== com) return false;
+  if ($("fProg").checked && !it.prog) return false;
+  if (al === "any" ? !it.alerte : (al && it.alerte !== al)) return false;
+  if (q && !norm([it.id, it.adresse, it.parcelle, it.autres, it.idu, it.commune].join(" ")).includes(q)) return false;
+  return true;
+}
+
+function render(fit){
+  const base = ITEMS.filter(baseFilter);
+  VIEW = base.filter(it => statusOn[it.statut]);
+  renderLegend(base);
+  renderStats(VIEW);
+  renderMap(fit);
+  renderTable();
+}
+
+function renderLegend(base){
+  const cnt = {}; base.forEach(it => cnt[it.statut] = (cnt[it.statut] || 0) + 1);
+  const nProg = base.filter(it => it.prog).length;
+  $("legend").innerHTML = STATUTS.map(s =>
+    '<label class="row"><input type="checkbox" data-k="' + s.k + '"' + (statusOn[s.k] ? " checked" : "") + '>' +
+    '<span class="sw" style="background:' + s.color + '"></span>' + esc(s.label) + '<span class="cnt">' + (cnt[s.k] || 0) + '</span></label>'
+  ).join("") +
+  '<label class="row" style="cursor:default"><span style="width:13px"></span><span class="sw ring"></span>Contrôle programmé (contour bleu)<span class="cnt">' + nProg + '</span></label>';
+  $("legend").querySelectorAll("input").forEach(cb => cb.onchange = () => { statusOn[cb.dataset.k] = cb.checked; render(false); });
+}
+
+function renderStats(v){
+  const n = v.length, ctl = v.filter(it => it.statut !== "none").length;
+  const s = k => v.filter(it => it.statut === k).length;
+  const pct = (a, b) => b ? (100 * a / b).toFixed(0) + " %" : "–";
+  const items = [
+    ["", n, "Installations"],
+    ["", ctl, "Contrôlées"],
+    ["", pct(ctl, n), "Couverture"],
+    ["ok", s("ok"), "Conformes"],
+    ["ok", pct(s("ok"), ctl), "Taux conformité"],
+    ["nc1", s("nc1"), "NC classe 1"],
+    ["nc2", s("nc2") + s("ncx"), "NC classe 2 / à préciser"],
+    ["", v.filter(it => it.prog).length, "Programmés"],
+    ["al", v.filter(it => it.alerte).length, "Alertes"],
+  ];
+  $("stats").innerHTML = items.map(([c, val, l]) => '<div class="stat ' + c + '"><div class="v">' + val + '</div><div class="l">' + l + '</div></div>').join("");
+}
+
+function styleFor(it){
+  const col = ST[it.statut].color;
+  return {
+    marker: {radius: it.id === selId ? 9 : 7, fillColor: col, fillOpacity: .95,
+             color: it.prog ? PROG_COLOR : (it.id === selId ? "#111" : "#fff"), weight: it.prog ? 3 : (it.id === selId ? 2.5 : 1.5)},
+    parcel: {pane: "parcels", color: col, weight: it.id === selId ? 3 : 1.5, fillColor: col, fillOpacity: it.id === selId ? .45 : .25},
+  };
+}
+
+const markers = {}, parcels = {};
+function renderMap(fit){
+  markerLayer.clearLayers(); parcelLayer.clearLayers();
+  for (const k in markers) delete markers[k];
+  for (const k in parcels) delete parcels[k];
+  const showParcels = $("oParcels").checked;
+  const pts = [];
+  for (const it of VIEW){
+    const st = styleFor(it);
+    if (showParcels){
+      const geoms = it.idus.map(u => geomCache[u]).filter(Boolean);
+      if (geoms.length){
+        const lyr = L.geoJSON({type:"FeatureCollection", features: geoms.map(g => ({type:"Feature", geometry:g, properties:{}}))}, {style: () => st.parcel, pane:"parcels"});
+        lyr.on("click", e => { L.DomEvent.stopPropagation(e); select(it.id, false); });
+        lyr.addTo(parcelLayer); parcels[it.id] = lyr;
+      }
+    }
+    if (!isNaN(it.lat) && !isNaN(it.lon)){
+      const m = L.circleMarker([it.lat, it.lon], st.marker).bindPopup(() => popupHtml(it), {maxWidth: 420, autoPanPadding:[30,30]});
+      m.on("click", () => select(it.id, false, true));
+      m.bindTooltip(esc(it.id + " – " + it.adresse), {direction:"top", offset:[0,-6]});
+      m.addTo(markerLayer); markers[it.id] = m; pts.push([it.lat, it.lon]);
+    }
+  }
+  if (fit && pts.length) map.fitBounds(pts, {padding:[40,40], maxZoom:16});
+}
+
+function popupHtml(it){
+  const s = ST[it.statut];
+  const L_ = it.last;
+  const row = (k, v) => v ? "<dt>" + k + "</dt><dd>" + v + "</dd>" : "";
+  const hist = it.ctrls.length ? '<div class="hist"><b>Historique des contrôles</b><table><thead><tr><th>Date</th><th>Type</th><th>Résultat</th></tr></thead><tbody>' +
+    it.ctrls.map(c => "<tr><td>" + (fmtD(c.dreal) || (c.dprog ? "prévu " + fmtD(c.dprog) : "date ?")) + "</td><td>" + esc(c.type || "") + "</td><td>" + esc(c.res || "–") + "</td></tr>").join("") +
+    "</tbody></table></div>" : "";
+  return '<div class="pp"><h3>' + esc(it.adresse || "(adresse non renseignée)") + '</h3>' +
+    '<div class="sub">' + esc(it.commune) + ' · ' + esc(it.id) + '</div>' +
+    '<span class="pill" style="background:' + s.color + '">' + esc(s.label) + '</span>' +
+    (it.prog ? ' <span class="pill" style="background:' + PROG_COLOR + '">Programmé ' + (it.prog !== "oui" ? fmtD(it.prog) : "") + '</span>' : "") +
+    '<dl>' +
+    row("Parcelle", esc(it.parcelle) + (it.autres ? " + " + esc(it.autres) : "")) +
+    row("IDU", esc(it.idu)) +
+    row("Propriétaire", esc(it.cat)) +
+    row("Occupation", esc(it.occ)) +
+    row("Filière", esc(it.filiere)) +
+    row("Dernier contrôle", L_ ? (fmtD(L_.dreal) || "date à compléter") + (L_.type ? " – " + esc(L_.type) : "") : "") +
+    row("Motif", L_ ? esc(L_.motif) : "") +
+    row("Classement", L_ ? esc(L_.classe) : "") +
+    row("Limite travaux", fmtD(it.limite)) +
+    row("Prochain contrôle", fmtD(it.prochain)) +
+    row("Alerte", it.alerte ? '<span class="alert">' + esc(it.alerte) + '</span>' : "") +
+    '</dl>' + hist +
+    (it.obs ? '<div class="obs">' + esc(it.obs) + '</div>' : "") +
+    (it.posParcelle ? '<div class="obs">Position : centre de la parcelle (coordonnées absentes du fichier).</div>' : "") +
+    '</div>';
+}
+
+function select(id, fromTable, fromMarker){
+  const prev = selId; selId = id;
+  [prev, id].forEach(k => {
+    const it = byId[k]; if (!it) return;
+    const st = styleFor(it);
+    if (markers[k]) markers[k].setStyle(st.marker);
+    if (parcels[k]) parcels[k].setStyle(st.parcel);
+  });
+  const it = byId[id];
+  if (fromTable && it && markers[id]){
+    map.flyTo([it.lat, it.lon], Math.max(map.getZoom(), 17), {duration:.6});
+    map.once("moveend", () => markers[id] && markers[id].openPopup());
+  } else if (!fromMarker && markers[id]) markers[id].openPopup();
+  if (markers[id]) markers[id].bringToFront();
+  document.querySelectorAll("#tbody tr").forEach(tr => tr.classList.toggle("sel", tr.dataset.id === id));
+  if (!fromTable && tableOpen){
+    const tr = document.querySelector('#tbody tr[data-id="' + CSS.escape(id) + '"]');
+    if (tr) tr.scrollIntoView({block:"nearest"});
+  }
+}
+
+/* ---------- tableau ---------- */
+const TCOLS = [
+  ["id","ID"], ["commune","Commune"], ["adresse","Adresse"], ["parcelle","Parcelle"],
+  ["statutLabel","Statut"], ["dernier","Dernier contrôle"], ["prochain","Prochain contrôle"],
+  ["limite","Limite travaux"], ["prog","Programmé"], ["alerte","Alerte"],
+];
+function cellVal(it, k){
+  if (k === "statutLabel") return ST[it.statut].label;
+  if (k === "dernier") return it.last ? (it.last.dreal || "") : "";
+  if (k === "prog") return it.prog && it.prog !== "oui" ? it.prog : (it.prog ? "oui" : "");
+  return it[k] ?? "";
+}
+function renderTable(){
+  $("thead").innerHTML = "<tr>" + TCOLS.map(([k,l]) => '<th data-k="' + k + '" class="' + (k === sortKey ? "sorted" + (sortDesc ? " desc" : "") : "") + '">' + l + "</th>").join("") + "</tr>";
+  $("thead").querySelectorAll("th").forEach(th => th.onclick = () => { const k = th.dataset.k; sortDesc = (k === sortKey) ? !sortDesc : false; sortKey = k; renderTable(); });
+  const rows = [...VIEW].sort((a, b) => {
+    const x = String(cellVal(a, sortKey)), y = String(cellVal(b, sortKey));
+    const r = x.localeCompare(y, "fr", {numeric:true});
+    return sortDesc ? -r : r;
+  });
+  const dateK = new Set(["dernier","prochain","limite","prog"]);
+  $("tbody").innerHTML = rows.map(it => '<tr data-id="' + esc(it.id) + '"' + (it.id === selId ? ' class="sel"' : "") + ">" + TCOLS.map(([k]) => {
+    let v = cellVal(it, k);
+    if (k === "statutLabel") return '<td><span class="pill" style="background:' + ST[it.statut].color + '">' + esc(v) + "</span></td>";
+    if (k === "dernier" && it.last && !it.last.dreal) return '<td class="alert">à compléter</td>';
+    if (dateK.has(k) && /^\d{4}-/.test(v)) v = fmtD(v);
+    return "<td" + (k === "alerte" && v ? ' class="alert"' : "") + ">" + esc(v) + "</td>";
+  }).join("") + "</tr>").join("");
+  $("tbody").querySelectorAll("tr").forEach(tr => tr.onclick = () => select(tr.dataset.id, true));
+  $("tInfo").textContent = VIEW.length + " installation(s) affichée(s) sur " + ITEMS.length;
+}
+
+/* ---------- exports ---------- */
+function props(it){
+  return {
+    id: it.id, code_insee: it.insee, commune: it.commune, adresse: it.adresse, parcelle: it.parcelle,
+    autres_parcelles: it.autres, idu: it.idu, categorie_proprietaire: it.cat, occupation: it.occ, filiere: it.filiere,
+    statut: ST[it.statut].label, statut_code: it.statut, nb_controles: it.nb,
+    date_dernier_controle: it.last ? it.last.dreal : null, type_dernier_controle: it.last ? it.last.type : null,
+    resultat: it.last ? it.last.res : null, motif: it.last ? it.last.motif : null, classement: it.last ? it.last.classe : null,
+    date_limite_travaux: it.limite, prochain_controle: it.prochain, controle_programme: it.prog, alerte: it.alerte || null,
+  };
+}
+function download(name, text, type){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], {type}));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const stamp = () => todayIso.replace(/-/g, "");
+$("xPoints").onclick = () => {
+  const fc = {type:"FeatureCollection", features: VIEW.filter(it => !isNaN(it.lat)).map(it => ({type:"Feature", geometry:{type:"Point", coordinates:[it.lon, it.lat]}, properties: props(it)}))};
+  download("anc_installations_points_" + stamp() + ".geojson", JSON.stringify(fc), "application/geo+json");
+};
+$("xParcels").onclick = () => {
+  const feats = [];
+  VIEW.forEach(it => it.idus.forEach((u, i) => { if (geomCache[u]) feats.push({type:"Feature", geometry: geomCache[u], properties: Object.assign(props(it), {idu_parcelle: u, parcelle_principale: i === 0})}); }));
+  if (!feats.length) { alert("Aucune géométrie de parcelle disponible (chargement du cadastre en cours ou impossible)."); return; }
+  download("anc_installations_parcelles_" + stamp() + ".geojson", JSON.stringify({type:"FeatureCollection", features: feats}), "application/geo+json");
+};
+$("xCsv").onclick = () => {
+  const rows = VIEW.map(it => Object.assign(props(it), {longitude: it.lon, latitude: it.lat}));
+  if (!rows.length) return;
+  const keys = Object.keys(rows[0]);
+  const q = v => v == null ? "" : /[;"\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+  download("anc_installations_" + stamp() + ".csv", "﻿" + [keys.join(";"), ...rows.map(r => keys.map(k => q(r[k])).join(";"))].join("\r\n"), "text/csv;charset=utf-8");
+};
+
+/* ---------- interactions panneau ---------- */
+["fCommune","fAlert","fProg"].forEach(id => $(id).addEventListener("change", () => render(id === "fCommune")));
+let tSearch; $("fSearch").addEventListener("input", () => { clearTimeout(tSearch); tSearch = setTimeout(() => render(false), 200); });
+$("oParcels").onchange = () => render(false);
+$("oCadastre").onchange = e => e.target.checked ? cadastre.addTo(map) : map.removeLayer(cadastre);
+$("tToggle").onclick = () => {
+  tableOpen = !tableOpen;
+  $("tablewrap").classList.toggle("open", tableOpen);
+  $("tToggle").textContent = tableOpen ? "Masquer le tableau" : "Afficher le tableau";
+  setTimeout(() => map.invalidateSize(), 200);
+};
+const drop = $("drop"), file = $("file");
+drop.onclick = () => file.click();
+["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => e.dataTransfer.files[0] && readFile(e.dataTransfer.files[0]));
+file.onchange = () => file.files[0] && readFile(file.files[0]);
+function readFile(f){
+  setMsg("Lecture de " + f.name + "…");
+  const r = new FileReader();
+  r.onload = () => { try { load(readWorkbook(new Uint8Array(r.result), f.name)); } catch (e) { setMsg(e.message, true); } };
+  r.onerror = () => setMsg("Impossible de lire le fichier.", true);
+  r.readAsArrayBuffer(f);
+}
+
+/* ---------- démarrage ---------- */
+setTimeout(() => map.invalidateSize(), 0);
+if (DEFAULT_DATA) load(DEFAULT_DATA); else { setMsg("Chargez le fichier Excel du modèle V4."); render(false); }
+</script>
+</body>
+</html>
