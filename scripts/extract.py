@@ -14,8 +14,8 @@ def rows(ws, cols):
     return out
 data = {
  "communes": rows(wb["Communes"], {"insee":"Code INSEE","nom":"Commune","prefixe":"Préfixe cadastral"}),
- "installations": rows(wb["Installations"], {"id":"ID installation","insee":"Code INSEE","num":"N° voie","voie":"Voie","section":"Section","numero":"N° parcelle","autres":"Autres parcelles","cat":"Catégorie propriétaire","occ":"Occupation","bati":"Bâti","filiere":"Type de filière","lon":"Longitude","lat":"Latitude","obs":"Observations"}),
- "controles": rows(wb["Contrôles"], {"id":"ID contrôle","inst":"ID installation","type":"Type de contrôle","dprog":"Date programmée","dreal":"Date de réalisation","res":"Résultat","motif":"Motif de non-conformité","classe":"Classement","denvoi":"Date envoi rapport / courrier","obs":"Observations"}),
+ "installations": rows(wb["Installations"], {"id":"ID installation","insee":"Code INSEE","num":"N° voie","voie":"Voie","section":"Section","numero":"N° parcelle","autres":"Autres parcelles","cat":"Catégorie propriétaire","occ":"Occupation","bati":"Bâti","filiere":"Type de filière","hab":"Nb habitants (estimation)","eh":"Capacité (EH)","enjeu":"Zone à enjeu","lon":"Longitude","lat":"Latitude","obs":"Observations"}),
+ "controles": rows(wb["Contrôles"], {"id":"ID contrôle","inst":"ID installation","type":"Type de contrôle","ddem":"Date de la demande","dprog":"Date programmée","dreal":"Date de réalisation","res":"Résultat","motif":"Motif de non-conformité","classe":"Classement","denvoi":"Date envoi rapport / courrier","agent":"Code agent","montant":"Redevance (€)","dfact":"Date de facturation","obs":"Observations"}),
  "params": {"perio": 10, "delai1": 4, "delaiVente": 1},
  "source": "Suivi contrôles ANC - modèle V4.xlsx",
 }

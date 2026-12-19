@@ -72,6 +72,43 @@ tbody tr{cursor:pointer} tbody tr:hover{background:#fbf3f3} tbody tr.sel{backgro
 .pp .hist table{font-size:12px} .pp .hist td,.pp .hist th{padding:2px 5px;position:static}
 .pp .obs{font-size:12px;color:var(--muted);margin-top:5px;white-space:normal}
 .loading{position:absolute;z-index:500;top:10px;left:50%;transform:translateX(-50%);background:#fff;border:1px solid var(--line);border-radius:4px;padding:5px 10px;font-size:12.5px;box-shadow:0 1px 4px rgba(0,0,0,.12);display:none}
+
+.tabs{display:flex;gap:0;background:#fff;border-bottom:1px solid var(--line);flex:0 0 auto;padding:0 10px}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;padding:9px 16px;font-size:14px;font-weight:600;color:var(--muted);background:none}
+.tabs button.on{color:var(--rouge);border-bottom-color:var(--rouge)}
+.statsview{flex:1 1 auto;overflow-y:auto;padding:14px 18px 30px;display:none;background:var(--bg)}
+.sv-head{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-bottom:8px}
+.sv-head select{width:auto;font-weight:700}
+.sv-head .perim{color:var(--muted);font-size:13px}
+.sv-head button{margin-left:auto}
+.statsview h3{font-size:13px;text-transform:uppercase;letter-spacing:.07em;color:var(--rouge);margin:18px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.warn{background:#fff7e0;border:1px solid #f2c76b;color:#7a4b00;border-radius:4px;padding:7px 10px;font-size:13px;margin:6px 0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tile{background:#fff;border:1px solid var(--line);border-radius:6px;padding:9px 12px}
+.tile .v{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--txt)}
+.tile .l{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.tile .s{font-size:11.5px;color:var(--muted);margin-top:2px}
+.tile.hl{border-left:4px solid var(--rouge)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.card{background:#fff;border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-width:0;overflow-x:auto}
+.card .ct{font-weight:700;margin-bottom:6px}
+.chart svg{display:block}
+.chart .grid{stroke:#e8eaed;stroke-width:1}
+.chart .ax{font-size:11px;fill:#666}
+.chart .lab{font-size:12px;fill:#191919;font-weight:600}
+.chart .xh{stroke:#999;stroke-width:1;stroke-dasharray:3 3}
+.chart .hit{cursor:default}
+table.st{width:100%;font-size:12.5px;border-collapse:collapse}
+table.st th{position:static;background:#f3f4f6;cursor:default;text-align:left}
+table.st td,table.st th{padding:4px 8px;border-bottom:1px solid #eef0f2;white-space:nowrap}
+table.st td:not(:first-child),table.st th:not(:first-child){text-align:right}
+table.st tr.tot td{font-weight:700} table.st tr.cur td{background:#fdf1f1;font-weight:700}
+table.st td:first-child{white-space:normal}
+.muted{color:var(--muted);font-size:11.5px}
+.sw2{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.seg{display:flex;gap:2px;height:16px;border-radius:4px;overflow:hidden;margin:4px 0 8px}
+.ctip{position:fixed;z-index:9999;display:none;background:#fff;border:1px solid #d0d4d9;border-radius:4px;padding:6px 9px;font-size:12.5px;box-shadow:0 2px 8px rgba(0,0,0,.15);pointer-events:none;font-family:Calibri,"Segoe UI",system-ui,sans-serif}
+@media (max-width:1250px){.cols{grid-template-columns:1fr}}
 @media (max-width:840px){
   main{flex-direction:column}
   aside{width:100%;flex:0 0 auto;max-height:42vh;border-right:0;border-bottom:1px solid var(--line)}
@@ -128,10 +165,12 @@ tbody tr{cursor:pointer} tbody tr:hover{background:#fbf3f3} tbody tr.sel{backgro
     <div class="note" style="margin-top:12px">Les statuts sont recalculés à partir des onglets <i>Installations</i> et <i>Contrôles</i> du fichier : le dernier contrôle est la dernière ligne qui a un résultat. Le fichier Excel reste la source de référence ; la carte ne le modifie pas.</div>
   </aside>
   <section class="mapcol">
+    <div class="tabs"><button data-v="map" class="on">Carte</button><button data-v="stats">Statistiques</button></div>
     <div class="stats" id="stats"></div>
     <div id="map"><div class="loading" id="loading"></div></div>
     <div class="tbar"><button id="tToggle">Afficher le tableau</button><span id="tInfo"></span></div>
     <div class="tablewrap" id="tablewrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+    <div class="statsview" id="statsView"></div>
   </section>
 </main>
 <script>
@@ -178,10 +217,12 @@ function parseAutres(txt, insee, prefixe){
 /* ---------- lecture du fichier V4 ---------- */
 const COLS = {
   communes: {sheet:"Communes", map:{insee:"Code INSEE", nom:"Commune", prefixe:"Préfixe cadastral"}},
-  installations: {sheet:"Installations", map:{id:"ID installation", insee:"Code INSEE", num:"N° voie", voie:"Voie", section:"Section", numero:"N° parcelle", autres:"Autres parcelles", cat:"Catégorie propriétaire", occ:"Occupation", bati:"Bâti", filiere:"Type de filière", lon:"Longitude", lat:"Latitude", obs:"Observations"}},
-  controles: {sheet:"Contrôles", map:{id:"ID contrôle", inst:"ID installation", type:"Type de contrôle", dprog:"Date programmée", dreal:"Date de réalisation", res:"Résultat", motif:"Motif de non-conformité", classe:"Classement", denvoi:"Date envoi rapport / courrier", obs:"Observations"}},
+  installations: {sheet:"Installations", map:{id:"ID installation", insee:"Code INSEE", num:"N° voie", voie:"Voie", section:"Section", numero:"N° parcelle", autres:"Autres parcelles", cat:"Catégorie propriétaire", occ:"Occupation", bati:"Bâti", filiere:"Type de filière", hab:"Nb habitants (estimation)", eh:"Capacité (EH)", enjeu:"Zone à enjeu", lon:"Longitude", lat:"Latitude", obs:"Observations"}},
+  controles: {sheet:"Contrôles", map:{id:"ID contrôle", inst:"ID installation", type:"Type de contrôle", ddem:"Date de la demande", dprog:"Date programmée", dreal:"Date de réalisation", res:"Résultat", motif:"Motif de non-conformité", classe:"Classement", denvoi:"Date envoi rapport / courrier", agent:"Code agent", montant:"Redevance (€)", dfact:"Date de facturation", obs:"Observations"}},
 };
-const DATE_KEYS = new Set(["dprog","dreal","denvoi"]);
+const DATE_KEYS = new Set(["ddem","dprog","dreal","denvoi","dfact"]);
+// colonnes ajoutées le 19/12/2026 : facultatives, pour lire aussi les fichiers V4 antérieurs
+const OPTIONAL = new Set(["hab","eh","enjeu","ddem","agent","montant","dfact"]);
 const norm = s => str(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+/g," ");
 function cellToIso(v){
   if (v == null || v === "") return null;
@@ -202,7 +243,7 @@ function readWorkbook(buf, filename){
     const idx = {};
     for (const [k, h] of Object.entries(def.map)){
       const i = hdr.indexOf(norm(h));
-      if (i < 0) throw new Error("Colonne « " + h + " » introuvable dans l'onglet « " + def.sheet + " ».");
+      if (i < 0){ if (OPTIONAL.has(k)) continue; throw new Error("Colonne « " + h + " » introuvable dans l'onglet « " + def.sheet + " »."); }
       idx[k] = i;
     }
     out[key] = aoa.slice(1).filter(r => r && str(r[0]) !== "").map(r => {
@@ -263,6 +304,7 @@ function compute(data){
       id: str(i.id), insee, commune: com.nom,
       adresse: [str(i.num), str(i.voie)].filter(Boolean).join(" "),
       parcelle, autres: str(i.autres), idu, idus: [idu, ...parseAutres(i.autres, insee, com.prefixe)].filter(Boolean),
+      hab: i.hab == null || i.hab === "" ? null : Number(i.hab),
       cat: str(i.cat), occ: str(i.occ), bati: str(i.bati), filiere: str(i.filiere), obs: str(i.obs),
       lat: typeof i.lat === "number" ? i.lat : parseFloat(i.lat), lon: typeof i.lon === "number" ? i.lon : parseFloat(i.lon),
       ctrls, nb: real.length, last, statut, limite, prochain, alerte,
@@ -378,6 +420,7 @@ function render(fit){
   renderStats(VIEW);
   renderMap(fit);
   renderTable();
+  renderStatsView();
 }
 
 function renderLegend(base){
@@ -587,6 +630,240 @@ function readFile(f){
   r.onerror = () => setMsg("Impossible de lire le fichier.", true);
   r.readAsArrayBuffer(f);
 }
+
+
+/* ================= VOLET STATISTIQUES =================
+   Même logique que l'onglet « Bilan annuel » du classeur :
+   - activité d'une année = contrôles avec résultat ET date de réalisation dans l'année ;
+   - état au 31/12 = dernier contrôle (ordre des lignes) avec résultat et date <= 31/12. */
+const TYPES = ["Fonctionnement et entretien (périodique)", "Vente immobilière", "Conception", "Bonne exécution (réalisation)", "Contre-visite"];
+const MOIS = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
+const SERIES = ["#257de0", "#f47230"];   // palette validée (dataviz, emplacements 1 et 2)
+const dayNum = iso => Date.UTC(+iso.slice(0,4), +iso.slice(5,7) - 1, +iso.slice(8,10)) / 864e5;
+const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+const pctTxt = v => v == null ? "–" : (100 * v).toFixed(1).replace(".", ",") + " %";
+const numTxt = v => v == null ? "–" : Math.round(v).toLocaleString("fr-FR");
+const eurTxt = v => (v || 0).toLocaleString("fr-FR", {maximumFractionDigits: 0}) + " €";
+let statsYear = null, viewMode = "map";
+
+function statutAt(it, fin){
+  let last = null;
+  for (const c of it.ctrls) if (str(c.res) && c.dreal && c.dreal <= fin) last = c;
+  if (!last) return "none";
+  if (str(last.res) === "Conforme") return "ok";
+  const cl = str(last.classe);
+  return cl.startsWith("1") ? "nc1" : cl.startsWith("2") ? "nc2" : "ncx";
+}
+
+function bilan(items, year){
+  const d0 = year + "-01-01", d1 = year + "-12-31";
+  const inY = d => d && d >= d0 && d <= d1;
+  const ctrls = items.flatMap(it => it.ctrls.map(c => Object.assign({_it: it}, c)));
+  const real = ctrls.filter(c => str(c.res) && inY(c.dreal));
+  const cls = c => str(c.res) === "Conforme" ? "ok" : str(c.classe).startsWith("1") ? "nc1" : str(c.classe).startsWith("2") ? "nc2" : "ncx";
+  const byType = TYPES.map(t => {
+    const r = real.filter(c => str(c.type) === t);
+    return {type: t, n: r.length, ok: r.filter(c => cls(c) === "ok").length, nc: r.filter(c => cls(c) !== "ok").length};
+  });
+  const autres = real.filter(c => !TYPES.includes(str(c.type)));
+  if (autres.length) byType.push({type: "Autre / non renseigné", n: autres.length, ok: autres.filter(c => cls(c) === "ok").length, nc: autres.filter(c => cls(c) !== "ok").length});
+  const st = items.map(it => statutAt(it, d1));
+  const cnt = k => st.filter(s => s === k).length;
+  const ctl = st.filter(s => s !== "none").length;
+  const habItems = items.filter(it => it.hab != null && !isNaN(it.hab));
+  return {
+    year, n: real.length, byType,
+    res: {ok: real.filter(c => cls(c) === "ok").length, nc1: real.filter(c => cls(c) === "nc1").length, nc2: real.filter(c => cls(c) === "nc2").length, ncx: real.filter(c => cls(c) === "ncx").length},
+    rehab: real.filter(c => str(c.type) === "Bonne exécution (réalisation)" && str(c.res) === "Conforme").length,
+    rapports: ctrls.filter(c => inY(c.denvoi)).length,
+    delaiRapport: avg(real.filter(c => c.denvoi).map(c => dayNum(c.denvoi) - dayNum(c.dreal))),
+    delaiDemande: avg(real.filter(c => c.ddem).map(c => dayNum(c.dreal) - dayNum(c.ddem))),
+    redevances: ctrls.filter(c => inY(c.dfact)).reduce((s, c) => s + (parseFloat(c.montant) || 0), 0),
+    sansDate: ctrls.filter(c => str(c.res) && !c.dreal).length,
+    mois: MOIS.map((m, i) => { const mm = String(i + 1).padStart(2, "0"); return {m, n: real.filter(c => c.dreal.slice(5,7) === mm).length, r: ctrls.filter(c => inY(c.denvoi) && c.denvoi.slice(5,7) === mm).length}; }),
+    parc: {n: items.length, ctl, ok: cnt("ok"), nc1: cnt("nc1"), nc2: cnt("nc2"), ncx: cnt("ncx"), none: cnt("none")},
+    couverture: items.length ? ctl / items.length : null,
+    p3013: ctl ? (cnt("ok") + cnt("nc2")) / ctl : null,
+    habitants: habItems.reduce((s, it) => s + it.hab, 0), sansHab: items.length - habItems.length,
+  };
+}
+
+function yearsAvailable(){
+  const ys = new Set([new Date().getFullYear()]);
+  for (const it of ITEMS) for (const c of it.ctrls) for (const k of ["dreal", "denvoi", "dfact"]) if (c[k]) ys.add(+c[k].slice(0,4));
+  const min = Math.min(...ys), max = Math.max(...ys), out = [];
+  for (let y = min; y <= max; y++) out.push(y);
+  return out;
+}
+
+/* ---------- petits graphiques SVG (sans dépendance) ---------- */
+const tip = document.createElement("div"); tip.className = "ctip"; document.body.appendChild(tip);
+function showTip(e, html){ tip.innerHTML = html; tip.style.display = "block"; const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8); tip.style.left = x + "px"; tip.style.top = (e.clientY - tip.offsetHeight - 10) + "px"; }
+function hideTip(){ tip.style.display = "none"; }
+function niceMax(v){ if (v <= 4) return 4; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; }
+function barPath(x, y, w, h){ const r = Math.min(4, w / 2, h); return h <= 0 ? "" : `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; }
+
+function barChart(el, data, {color = SERIES[0], unit = "contrôle(s)"} = {}){
+  const W = el.clientWidth || 520, H = 200, m = {l: 34, r: 8, t: 12, b: 24};
+  const pw = W - m.l - m.r, ph = H - m.t - m.b, max = niceMax(Math.max(1, ...data.map(d => d.v)));
+  const bw = pw / data.length, w = Math.max(4, Math.min(34, bw * 0.62));
+  const ticks = [0, max / 2, max];
+  let s = `<svg width="${W}" height="${H}" role="img">`;
+  for (const t of ticks){ const y = m.t + ph - ph * t / max; s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}" class="grid"/><text x="${m.l - 6}" y="${y + 4}" class="ax" text-anchor="end">${numTxt(t)}</text>`; }
+  data.forEach((d, i) => {
+    const cx = m.l + bw * i + bw / 2, h = ph * d.v / max;
+    s += `<path d="${barPath(cx - w / 2, m.t + ph - h, w, h)}" fill="${color}"/>`;
+    s += `<rect x="${m.l + bw * i}" y="${m.t}" width="${bw}" height="${ph}" fill="transparent" class="hit" data-i="${i}"/>`;
+    const lbl = bw < 7.5 * d.label.length ? (d.short || d.label) : d.label;
+    s += `<text x="${cx}" y="${H - 6}" class="ax" text-anchor="middle">${esc(lbl)}</text>`;
+  });
+  el.innerHTML = s + "</svg>";
+  el.querySelectorAll(".hit").forEach(r => {
+    const d = data[+r.dataset.i];
+    r.onmousemove = e => showTip(e, `<b>${esc(d.full || d.label)}</b><br>${numTxt(d.v)} ${unit}` + (d.extra ? "<br>" + d.extra : ""));
+    r.onmouseleave = hideTip;
+  });
+}
+
+function lineChart(el, labels, series){
+  const W = el.clientWidth || 520, H = 210, m = {l: 40, r: 110, t: 12, b: 24};
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const n = labels.length, xs = i => m.l + (n === 1 ? pw / 2 : pw * i / (n - 1)), ys = v => m.t + ph - ph * v;
+  let s = `<svg width="${W}" height="${H}" role="img">`;
+  for (const t of [0, .25, .5, .75, 1]) s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${ys(t)}" y2="${ys(t)}" class="grid"/><text x="${m.l - 6}" y="${ys(t) + 4}" class="ax" text-anchor="end">${t * 100} %</text>`;
+  labels.forEach((l, i) => { s += `<text x="${xs(i)}" y="${H - 6}" class="ax" text-anchor="middle">${l}</text>`; });
+  const ends = [];
+  series.forEach((sr, k) => {
+    const pts = sr.values.map((v, i) => v == null ? null : [xs(i), ys(v)]);
+    let d = "", pen = false;
+    pts.forEach(p => { if (!p) { pen = false; return; } d += (pen ? "L" : "M") + p[0] + "," + p[1]; pen = true; });
+    s += `<path d="${d}" fill="none" stroke="${sr.color}" stroke-width="2" stroke-linejoin="round"/>`;
+    pts.forEach(p => { if (p) s += `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${sr.color}" stroke="#fff" stroke-width="2"/>`; });
+    const li = sr.values.map((v, i) => v == null ? -1 : i).filter(i => i >= 0).pop();
+    if (li != null) ends.push({y: ys(sr.values[li]), x: xs(li), label: sr.name, color: sr.color});
+  });
+  ends.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
+  ends.forEach(e => { s += `<text x="${m.l + pw + 10}" y="${e.y + 4}" class="lab">${esc(e.label)}</text>`; });
+  s += `<line class="xh" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" style="display:none"/>`;
+  labels.forEach((l, i) => { const x0 = n === 1 ? m.l : xs(i) - pw / (2 * (n - 1)), w = n === 1 ? pw : pw / (n - 1); s += `<rect x="${Math.max(m.l, x0)}" y="${m.t}" width="${w}" height="${ph}" fill="transparent" class="hit" data-i="${i}"/>`; });
+  el.innerHTML = s + "</svg>";
+  const xh = el.querySelector(".xh");
+  el.querySelectorAll(".hit").forEach(r => {
+    const i = +r.dataset.i;
+    r.onmousemove = e => { xh.setAttribute("x1", xs(i)); xh.setAttribute("x2", xs(i)); xh.style.display = "";
+      showTip(e, `<b>Au 31/12/${labels[i]}</b>` + series.map(sr => `<br><span class="sw2" style="background:${sr.color}"></span>${esc(sr.name)} : ${pctTxt(sr.values[i])}`).join("")); };
+    r.onmouseleave = () => { xh.style.display = "none"; hideTip(); };
+  });
+}
+
+/* ---------- rendu du volet ---------- */
+function statsItems(){ const com = $("fCommune").value; return ITEMS.filter(it => !com || it.insee === com); }
+function tile(v, l, sub, cls){ return `<div class="tile ${cls || ""}"><div class="v">${v}</div><div class="l">${l}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div>`; }
+
+function renderStatsView(){
+  if (viewMode !== "stats" || !ITEMS.length) return;
+  const years = yearsAvailable();
+  if (!years.includes(statsYear)) statsYear = years.includes(new Date().getFullYear()) ? new Date().getFullYear() : years[years.length - 1];
+  const items = statsItems(), B = bilan(items, statsYear);
+  const com = $("fCommune").value, perim = com ? esc(items[0] ? items[0].commune : com) : "Tout le territoire";
+  const evo = years.map(y => bilan(items, y));
+  const P = B.parc;
+  const parcRows = [["ok", P.ok], ["nc2", P.nc2], ["nc1", P.nc1], ["ncx", P.ncx], ["none", P.none]];
+  const coms = [...new Map(items.map(it => [it.insee, it.commune])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const comRows = coms.map(([k, nom]) => ({k, nom, b: bilan(items.filter(it => it.insee === k), statsYear)}));
+  $("statsView").innerHTML = `
+    <div class="sv-head">
+      <label>Année du bilan <select id="sYear">${years.map(y => `<option${y === statsYear ? " selected" : ""}>${y}</option>`).join("")}</select></label>
+      <span class="perim">Périmètre : <b>${perim}</b> (filtre Commune du panneau)</span>
+      <button id="sCsv">Exporter le bilan (CSV)</button>
+    </div>
+    ${B.sansDate ? `<div class="warn">⚠ ${B.sansDate} contrôle(s) avec un résultat mais sans date de réalisation : ils ne sont comptés dans aucune année. À compléter dans l'onglet Contrôles du fichier Excel.</div>` : ""}
+    <h3>Activité ${statsYear}</h3>
+    <div class="tiles">
+      ${tile(numTxt(B.n), "Contrôles réalisés")}
+      ${tile(numTxt(B.rehab), "Réhabilitations achevées", "bonne exécution conforme")}
+      ${tile(numTxt(B.rapports), "Rapports envoyés")}
+      ${tile(B.delaiRapport == null ? "–" : numTxt(B.delaiRapport) + " j", "Délai visite → rapport", "moyenne")}
+      ${tile(B.delaiDemande == null ? "–" : numTxt(B.delaiDemande) + " j", "Délai demande → visite", "moyenne")}
+      ${tile(eurTxt(B.redevances), "Redevances facturées")}
+    </div>
+    <div class="cols">
+      <div class="card"><div class="ct">Contrôles réalisés par mois</div><div id="chMois" class="chart"></div></div>
+      <div class="card"><div class="ct">Contrôles réalisés par type</div>
+        <table class="st"><thead><tr><th>Type de contrôle</th><th>Réalisés</th><th>Conformes</th><th>Non conformes</th></tr></thead><tbody>
+        ${B.byType.map(t => `<tr><td>${esc(t.type)}</td><td>${t.n}</td><td>${t.ok}</td><td>${t.nc}</td></tr>`).join("")}
+        <tr class="tot"><td>Total</td><td>${B.n}</td><td>${B.res.ok}</td><td>${B.n - B.res.ok}</td></tr></tbody></table>
+        <div class="note">Non conformes de l'année : ${B.res.nc1} en classe 1, ${B.res.nc2} en classe 2${B.res.ncx ? ", " + B.res.ncx + " à préciser" : ""}.</div>
+      </div>
+    </div>
+    <h3>État du parc au 31/12/${statsYear}</h3>
+    <div class="tiles">
+      ${tile(numTxt(P.n), "Installations recensées", "nombre actuel")}
+      ${tile(numTxt(P.ctl), "Contrôlées au moins une fois")}
+      ${tile(pctTxt(B.couverture), "Taux de couverture")}
+      ${tile(pctTxt(B.p3013), "P301.3 – Taux de conformité", "conformes + classe 2, sur les contrôlées", "hl")}
+      ${tile(numTxt(B.habitants), "D301.0 – Habitants desservis", B.sansHab ? B.sansHab + " installation(s) sans estimation" : "estimation")}
+    </div>
+    <div class="cols">
+      <div class="card"><div class="ct">Répartition des installations au 31/12/${statsYear}</div>
+        <div class="seg">${parcRows.filter(r => r[1]).map(([k, v]) => `<span style="flex:${v};background:${ST[k].color}" title="${esc(ST[k].label)} : ${v}"></span>`).join("")}</div>
+        <table class="st"><tbody>${parcRows.map(([k, v]) => `<tr><td><span class="sw2" style="background:${ST[k].color}"></span>${esc(ST[k].label)}</td><td>${v}</td><td>${P.n ? pctTxt(v / P.n) : "–"}</td></tr>`).join("")}</tbody></table>
+      </div>
+      <div class="card"><div class="ct">Évolution au 31/12 de chaque année</div><div id="chEvo" class="chart"></div></div>
+    </div>
+    <div class="cols">
+      <div class="card"><div class="ct">Contrôles réalisés par an</div><div id="chAn" class="chart"></div></div>
+      <div class="card"><div class="ct">Données de l'évolution</div>
+        <table class="st"><thead><tr><th>Année</th><th>Contrôles</th><th>Réhab.</th><th>Couverture</th><th>P301.3</th></tr></thead><tbody>
+        ${evo.map(e => `<tr${e.year === statsYear ? ' class="cur"' : ""}><td>${e.year}</td><td>${e.n}</td><td>${e.rehab}</td><td>${pctTxt(e.couverture)}</td><td>${pctTxt(e.p3013)}</td></tr>`).join("")}
+        </tbody></table></div>
+    </div>
+    <h3>Détail par commune – ${statsYear}</h3>
+    <div class="card"><table class="st wide"><thead><tr><th>Commune</th><th>Installations</th><th>Contrôlées au 31/12</th><th>Couverture</th><th>Contrôles dans l'année</th><th>Conformes (année)</th><th>Non conformes (année)</th><th>Réhab.</th><th>P301.3</th><th>Habitants</th></tr></thead><tbody>
+      ${comRows.map(({k, nom, b}) => `<tr><td>${esc(nom)} <span class="muted">${esc(k)}</span></td><td>${b.parc.n}</td><td>${b.parc.ctl}</td><td>${pctTxt(b.couverture)}</td><td>${b.n}</td><td>${b.res.ok}</td><td>${b.n - b.res.ok}</td><td>${b.rehab}</td><td>${pctTxt(b.p3013)}</td><td>${numTxt(b.habitants)}</td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="note">Mêmes règles que l'onglet « Bilan annuel » du fichier Excel. Activité = contrôles avec un résultat et une date de réalisation dans l'année. État au 31/12 = dernier contrôle daté jusqu'à cette date. Le nombre d'installations est le nombre actuel (le fichier ne date pas leur entrée dans le parc). Définitions de P301.3 et D301.0 à vérifier avec les fiches SISPEA. L'indice D302.0, déclaratif, reste dans le fichier Excel.</div>`;
+  barChart($("chMois"), B.mois.map((d, i) => ({label: d.m, short: "JFMAMJJASOND"[i], full: MOIS[i] + " " + statsYear, v: d.n, extra: d.r + " rapport(s) envoyé(s)"})));
+  barChart($("chAn"), evo.map(e => ({label: String(e.year), v: e.n, extra: e.rehab + " réhabilitation(s)"})));
+  lineChart($("chEvo"), evo.map(e => String(e.year)), [
+    {name: "Couverture", color: SERIES[0], values: evo.map(e => e.couverture)},
+    {name: "P301.3", color: SERIES[1], values: evo.map(e => e.p3013)},
+  ]);
+  $("sYear").onchange = e => { statsYear = +e.target.value; renderStatsView(); };
+  $("sCsv").onclick = () => exportBilanCsv(B, comRows, perim);
+}
+
+function exportBilanCsv(B, comRows, perim){
+  const L = [["Bilan " + B.year, perim.replace(/<[^>]+>/g, "")], [],
+    ["Indicateur", "Valeur"],
+    ["Contrôles réalisés", B.n], ...B.byType.map(t => ["  dont " + t.type, t.n]),
+    ["Conformes", B.res.ok], ["Non conformes classe 1", B.res.nc1], ["Non conformes classe 2", B.res.nc2], ["Non conformes à préciser", B.res.ncx],
+    ["Réhabilitations achevées", B.rehab], ["Rapports envoyés", B.rapports],
+    ["Délai moyen visite -> rapport (jours)", B.delaiRapport == null ? "" : B.delaiRapport.toFixed(1)],
+    ["Délai moyen demande -> visite (jours)", B.delaiDemande == null ? "" : B.delaiDemande.toFixed(1)],
+    ["Redevances facturées (€)", B.redevances], ["Contrôles sans date (non comptés)", B.sansDate],
+    ["Installations recensées", B.parc.n], ["Contrôlées au 31/12", B.parc.ctl],
+    ["Taux de couverture", B.couverture == null ? "" : B.couverture.toFixed(4)], ["P301.3", B.p3013 == null ? "" : B.p3013.toFixed(4)],
+    ["D301.0 habitants (estimation)", B.habitants], [],
+    ["Code INSEE", "Commune", "Installations", "Contrôlées au 31/12", "Couverture", "Contrôles dans l'année", "Conformes (année)", "Non conformes (année)", "Réhabilitations", "P301.3", "Habitants"],
+    ...comRows.map(({k, nom, b}) => [k, nom, b.parc.n, b.parc.ctl, b.couverture == null ? "" : b.couverture.toFixed(4), b.n, b.res.ok, b.n - b.res.ok, b.rehab, b.p3013 == null ? "" : b.p3013.toFixed(4), b.habitants])];
+  const q = v => v == null ? "" : /[;"\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v).replace(".", ",");
+  download("anc_bilan_" + B.year + ".csv", "\ufeff" + L.map(r => r.map(q).join(";")).join("\r\n"), "text/csv;charset=utf-8");
+}
+
+function setView(v){
+  viewMode = v;
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  const isMap = v === "map";
+  ["stats", "map"].forEach(id => $(id).style.display = isMap ? "" : "none");
+  document.querySelector(".tbar").style.display = isMap ? "" : "none";
+  $("tablewrap").style.display = isMap ? "" : "none";
+  $("statsView").style.display = isMap ? "none" : "block";
+  if (isMap) setTimeout(() => map.invalidateSize(), 50); else renderStatsView();
+}
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setView(b.dataset.v));
+let rsz; addEventListener("resize", () => { clearTimeout(rsz); rsz = setTimeout(renderStatsView, 200); });
 
 /* ---------- démarrage ---------- */
 setTimeout(() => map.invalidateSize(), 0);

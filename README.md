@@ -8,7 +8,7 @@ Démarré le 17/12/2026 à partir du fichier « Liste contrôles Rumesnil V3.xls
 | Fichier | Rôle |
 |---|---|
 | `Suivi contrôles ANC - modèle V4.xlsx` | Classeur de référence (source des données). Onglets : Lisez-moi, Tableau de bord (situation à date), Bilan annuel, Installations, Contrôles, Communes, Listes et paramètres. |
-| `index.html` | Outil cartographique autonome (Leaflet, fond OpenFreeMap Positron, ortho et cadastre IGN). Données de Rumesnil intégrées ; import d'un V4 à jour par glisser-déposer. |
+| `index.html` | Outil cartographique autonome (Leaflet, fond OpenFreeMap Positron, ortho et cadastre IGN). Deux onglets : **Carte** (statut actuel par installation) et **Statistiques** (bilan d'une année au choix, état au 31/12, P301.3, D301.0, évolution pluriannuelle, détail par commune, export CSV). Données intégrées à la génération ; import d'un V4 à jour par glisser-déposer. |
 | `scripts/build_v4.py` | Construit le V4 à partir du V3 + parcelles du cadastre Etalab (`python -I build_v4.py <V3.xlsx> <cadastre-14550-parcelles.json.gz> <sortie.xlsx>`). |
 | `scripts/extract.py` | Extrait les colonnes saisies du V4 en JSON (`python -I extract.py <V4.xlsx> v4.json`). |
 | `scripts/carte_template.html` | Code source de la carte (le JSON est injecté à la place de `/*__DATA__*/null`). |
@@ -41,9 +41,21 @@ Démarré le 17/12/2026 à partir du fichier « Liste contrôles Rumesnil V3.xls
 - 17/12/2026 – V4 : restructuration de la V3 (installations / contrôles), carte interactive.
 - 19/12/2026 – Volet statistiques : colonnes Nb habitants, Capacité (EH), Zone à enjeu (Installations) ; Date de la demande, Code agent, Redevance, Date de facturation, Code INSEE calculé (Contrôles) ; onglet Bilan annuel ; procédure de clôture annuelle dans le Lisez-moi. Testé sur des contrôles fictifs 2025-2026 (chiffres vérifiés à la main). La carte lit le nouveau format sans modification.
 
+- 19/12/2026 – Onglet Statistiques dans la carte : mêmes règles que l'onglet Bilan annuel (chiffres 2025 et 2026 identiques à Excel sur le jeu de test). Les nouvelles colonnes sont facultatives à la lecture (les anciens fichiers V4 restent lisibles).
+
+## Mettre à jour la carte en ligne
+
+`index.html` embarque les données au moment de sa génération. Après modification du classeur :
+
+```
+python -I scripts/extract.py "Suivi contrôles ANC - modèle V4.xlsx" v4.json
+python -I scripts/build_carte.py scripts/carte_template.html v4.json index.html
+```
+
+puis commit + push (ne pas committer `v4.json`). Sans régénération, on peut aussi glisser le classeur à jour sur la page : les chiffres sont recalculés dans le navigateur, sans rien envoyer.
+
 ## Pistes suivantes
 
-- Volet Statistiques dans la carte (sélecteur d'année, évolution pluriannuelle).
 - Saisie depuis la carte (programmer un contrôle, saisir un résultat) : nécessite une base partagée plutôt qu'un fichier Excel.
 - Intégration des autres communes du territoire dans l'onglet Communes puis Installations.
 - Non testé : boutons d'export dans le navigateur, affichage mobile.
